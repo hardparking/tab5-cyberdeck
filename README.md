@@ -65,7 +65,7 @@ answer one question:
 | WI-FI | NETWORKS (open one for its details), CHANNELS, BEST CHANNEL, DRONES, CAPTURE |
 | BLUETOOTH | DEVICES (open one), TRACKERS, CAPTURE |
 | SPECTRUM | 433 MHZ, TRANSMITTERS, 2.4 GHZ, SITE SURVEY, JAM WATCH |
-| NETWORK | PING, DNS, TRACEROUTE, PORT CHECK, LAN DEVICES (open one), SPEED TEST |
+| NETWORK | PING, DNS, TRACEROUTE, PORT CHECK, WHOIS, LAN DEVICES (open one), SPEED TEST |
 | WARDRIVE | one screen |
 | LOG | one screen |
 | BOARD | RADIO BOARD, GPS, DIAGNOSTICS, SELF TEST |
@@ -149,7 +149,9 @@ What the screens do:
   down with it, and is where the board is told to learn the place again
   (it asks first, and warns if a band is abnormal at that moment).
 - **NETWORK.** PING, DNS, TRACEROUTE and PORT CHECK each take a host and
-  give the answer in a few big words with the detail under it. LAN DEVICES
+  give the answer in a few big words with the detail under it. WHOIS takes a
+  domain, an IP address or an AS number and shows the cleaned-up answer from
+  whois.iana.org, followed to the registry that owns it. LAN DEVICES
   sweeps the network you joined and listens for names. SPEED TEST measures
   download, upload and the delay to connect.
 - **WARDRIVE.** Records the access points and Bluetooth devices heard,

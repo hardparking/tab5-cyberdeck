@@ -25,7 +25,7 @@
 #include "deck_theme.h"
 #include "net_tools.h"
 
-enum { JOB_PING, JOB_DNS, JOB_TRACE, JOB_PORT, JOB_N };
+enum { JOB_PING, JOB_DNS, JOB_TRACE, JOB_PORT, JOB_WHOIS, JOB_N };
 
 #define SPEED_HOST "speed.cloudflare.com"
 /* Plain HTTP for the download so the number is the link, not TLS decryption. */
@@ -52,6 +52,7 @@ static struct {
     int   ping_got, hop_n;
     net_hop_t hops[20];
     float port_ms;
+    char  whois[6144], whois_server[64];
     /* LAN */
     net_host_t   hosts[HOSTS_MAX];
     int          host_n;
@@ -79,8 +80,8 @@ static const char *offline(void) { return net_state() == NET_CONNECTED ? NULL : 
 
 /* ---- PING, DNS, TRACEROUTE, PORT CHECK ---------------------------------------- */
 
-static const char *const s_verb[JOB_N]    = {"PING IT", "LOOK IT UP", "TRACE THE PATH", "CHECK THE PORT"};
-static const char *const s_running[JOB_N] = {"PINGING", "LOOKING UP", "TRACING THE PATH TO", "CHECKING"};
+static const char *const s_verb[JOB_N]    = {"PING IT", "LOOK IT UP", "TRACE THE PATH", "CHECK THE PORT", "ASK WHOIS"};
+static const char *const s_running[JOB_N] = {"PINGING", "LOOKING UP", "TRACING THE PATH TO", "CHECKING", "ASKING WHOIS ABOUT"};
 
 static void host_job(void *u)
 {
@@ -96,6 +97,9 @@ static void host_job(void *u)
             s_nt.ok    = s_nt.hop_n >= 0;
             break;
         case JOB_PORT: s_nt.ok = net_port_open(s_nt.host, s_nt.port, 2500, &s_nt.port_ms); break;
+        case JOB_WHOIS:
+            s_nt.ok = net_whois(s_nt.host, s_nt.whois, sizeof(s_nt.whois), s_nt.whois_server, sizeof(s_nt.whois_server)) > 0;
+            break;
         default: break;
     }
 }
@@ -161,6 +165,17 @@ static void host_done(void *u)
             if (s_nt.ok) sn_set(s_nt.state, g_pal.ok, "PORT %d IS OPEN", s_nt.port);
             else sn_set(s_nt.state, g_pal.warn, "PORT %d IS CLOSED", s_nt.port);
             snprintf(r, n, s_nt.ok ? "Something is listening there. It answered in %.0f ms." : "Closed, or filtered on the way. Gave up after %.0f ms.", (double)s_nt.port_ms);
+            break;
+        case JOB_WHOIS:
+            if (!s_nt.ok) {
+                sn_set(s_nt.state, g_pal.warn, "! NO ANSWER");
+                snprintf(r, n, "Check the name, or the registry is unreachable.");
+            } else {
+                sn_set(s_nt.state, g_pal.ok, "VIA %s", s_nt.whois_server);
+                lv_label_set_text_fmt(s_nt.out, "%s", s_nt.whois);
+                sn_action_enable(host_run, true);
+                return;
+            }
             break;
         default: break;
     }
@@ -272,6 +287,7 @@ static void ping_build(lv_obj_t *b) { host_build(b, JOB_PING); }
 static void dns_build(lv_obj_t *b) { host_build(b, JOB_DNS); }
 static void trace_build(lv_obj_t *b) { host_build(b, JOB_TRACE); }
 static void port_build(lv_obj_t *b) { host_build(b, JOB_PORT); }
+static void whois_build(lv_obj_t *b) { host_build(b, JOB_WHOIS); }
 
 static void host_destroy(void)
 {
@@ -550,19 +566,20 @@ static const sn_screen_t s_trace = {.name = "TRACEROUTE", .purpose = "The path p
 static const sn_screen_t s_port  = {.name = "PORT CHECK", .purpose = "Is a port open on a host?", .quote = "None shall pass.", /* Monty Python and the Holy Grail */ .icon = ICON_PLUG, .build = port_build, .destroy = host_destroy};
 static const sn_screen_t s_lan   = {.name = "LAN DEVICES", .purpose = "Who else is on the network you joined.", .quote = "They're here.", /* Poltergeist */ .icon = ICON_LAN, .build = lan_build, .destroy = lan_destroy, .key = lan_key, .back = lan_back};
 static const sn_screen_t s_speed = {.name = "SPEED TEST", .purpose = "How fast your connection is.", .quote = "Hold on to your butts.", /* Jurassic Park */ .icon = ICON_GAUGE, .build = speed_build, .destroy = speed_destroy};
+static const sn_screen_t s_whois = {.name = "WHOIS", .purpose = "Who owns a domain, address or AS number.", .quote = "The name's Bond. James Bond.", /* Dr. No */ .icon = ICON_FOLDER, .build = whois_build, .destroy = host_destroy};
 
-static const sn_screen_t *const s_kids[] = {&s_ping, &s_dns, &s_trace, &s_port, &s_lan, &s_speed};
+static const sn_screen_t *const s_kids[] = {&s_ping, &s_dns, &s_trace, &s_port, &s_whois, &s_lan, &s_speed};
 
 /* NET TOOLS as an app of its own: the same screens with NETWORKS in front,
  * which lists what the deck's own Wi-Fi can see (v1.5's SCAN). */
-static const sn_screen_t *const s_home_kids[] = {&sn_networks_screen, &s_ping, &s_dns, &s_trace, &s_port, &s_lan, &s_speed};
+static const sn_screen_t *const s_home_kids[] = {&sn_networks_screen, &s_ping, &s_dns, &s_trace, &s_port, &s_whois, &s_lan, &s_speed};
 
 const sn_screen_t sn_net_home = {
     .name    = "NET TOOLS",
     .purpose = "Test the network the deck has joined: networks, hosts, devices, speed.",
     .icon    = ICON_LAN,
     .kids    = s_home_kids,
-    .nkids   = 7,
+    .nkids   = 8,
     .status  = menu_status,
 };
 
@@ -571,6 +588,6 @@ const sn_screen_t sn_net_menu = {
     .purpose = "Test the network the deck has joined: hosts, devices, speed.", .quote = "This is not 'Nam. This is bowling. There are rules.", /* The Big Lebowski */
     .icon    = ICON_LAN,
     .kids    = s_kids,
-    .nkids   = 6,
+    .nkids   = 7,
     .status  = menu_status,
 };
