@@ -41,6 +41,7 @@ void app_main(void)
     cJSON_InitHooks(&hooks);
 
     net_init(); /* brings up the C6 link in the background */
+    net_console_init(); /* wifi/forget/status over USB serial, no screen needed */
     ota_init(DECK_VERSION); /* arms the rollback countdown on a fresh OTA build */
 
     hal_lvgl_lock(0);

@@ -32,6 +32,8 @@ typedef struct {
 } net_ap_t;
 
 void net_init(void);
+/* A line-based Wi-Fi config console over the deck's own USB serial (net_console.c). */
+void net_console_init(void);
 
 net_state_t net_state(void);
 const char *net_state_name(net_state_t s);
