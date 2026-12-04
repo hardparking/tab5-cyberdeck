@@ -1,18 +1,16 @@
 /*
- * NET TOOLS: the deck's own Wi-Fi put to work, as a module of its own when
- * SENTINEL is not chosen (deck_wireless.h). The screens are SENTINEL's
- * network screens on SENTINEL's frame, started without a log, so there is no
- * mode chip and no alert line, and nothing here touches the radio board.
+ * NET TOOLS: the deck's own Wi-Fi put to work. Networks, ping, DNS,
+ * traceroute, port check, WHOIS, a LAN sweep and a speed test, each its own
+ * screen on a small shared frame (net_frame.c). Nothing here touches any
+ * radio board; there is none.
  */
-#include "app_sentinel.h"
-
 #include "deck_icons.h"
-#include "sn_ui.h"
+#include "net_ui.h"
 
 static bool start(deck_app_t *self, lv_obj_t *parent)
 {
     (void)self;
-    sn_frame_start(parent, &sn_net_home, NULL);
+    sn_frame_start(parent, &sn_net_home);
     return true;
 }
 

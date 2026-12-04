@@ -1,11 +1,12 @@
 /*
- * SENTINEL > NETWORK: questions about the network the deck has joined,
- * asked with the deck's own Wi-Fi. None of these need the radio board.
+ * NET TOOLS: questions about the network the deck has joined, asked with
+ * the deck's own Wi-Fi.
  *
  *   PING         does a host answer, and how fast
  *   DNS          what address a name has
  *   TRACEROUTE   the path packets take to a host
  *   PORT CHECK   whether a port is open on a host
+ *   WHOIS        who owns a domain, address or AS number
  *   LAN DEVICES  who else is on this network; a row opens that device
  *   SPEED TEST   how fast the connection is
  *
@@ -13,7 +14,7 @@
  * and its results are kept here, outside any screen: a job that finishes
  * after its screen has closed changes nothing on screen.
  */
-#include "sn_ui.h"
+#include "net_ui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,7 +79,7 @@ static void once(void)
 
 static const char *offline(void) { return net_state() == NET_CONNECTED ? NULL : "NOT JOINED TO A NETWORK"; }
 
-/* ---- PING, DNS, TRACEROUTE, PORT CHECK ---------------------------------------- */
+/* ---- PING, DNS, TRACEROUTE, PORT CHECK, WHOIS ---------------------------------------- */
 
 static const char *const s_verb[JOB_N]    = {"PING IT", "LOOK IT UP", "TRACE THE PATH", "CHECK THE PORT", "ASK WHOIS"};
 static const char *const s_running[JOB_N] = {"PINGING", "LOOKING UP", "TRACING THE PATH TO", "CHECKING", "ASKING WHOIS ABOUT"};
@@ -552,9 +553,8 @@ static void speed_destroy(void)
 
 /* ---- The menu ------------------------------------------------------------------------ */
 
-static void menu_status(const sentinel_state_t *st, char *line, size_t n, sn_level_t *level)
+static void menu_status(char *line, size_t n, sn_level_t *level)
 {
-    (void)st;
     (void)level;
     if (net_state() == NET_CONNECTED) snprintf(line, n, "JOINED: %s\n%s", net_ssid(), net_ip());
     else snprintf(line, n, "NOT JOINED TO A NETWORK");
@@ -568,10 +568,7 @@ static const sn_screen_t s_lan   = {.name = "LAN DEVICES", .purpose = "Who else 
 static const sn_screen_t s_speed = {.name = "SPEED TEST", .purpose = "How fast your connection is.", .quote = "Hold on to your butts.", /* Jurassic Park */ .icon = ICON_GAUGE, .build = speed_build, .destroy = speed_destroy};
 static const sn_screen_t s_whois = {.name = "WHOIS", .purpose = "Who owns a domain, address or AS number.", .quote = "The name's Bond. James Bond.", /* Dr. No */ .icon = ICON_FOLDER, .build = whois_build, .destroy = host_destroy};
 
-static const sn_screen_t *const s_kids[] = {&s_ping, &s_dns, &s_trace, &s_port, &s_whois, &s_lan, &s_speed};
-
-/* NET TOOLS as an app of its own: the same screens with NETWORKS in front,
- * which lists what the deck's own Wi-Fi can see (v1.5's SCAN). */
+/* NETWORKS (net_wifi.c) in front, then the host tools, LAN and speed. */
 static const sn_screen_t *const s_home_kids[] = {&sn_networks_screen, &s_ping, &s_dns, &s_trace, &s_port, &s_whois, &s_lan, &s_speed};
 
 const sn_screen_t sn_net_home = {
@@ -580,14 +577,5 @@ const sn_screen_t sn_net_home = {
     .icon    = ICON_LAN,
     .kids    = s_home_kids,
     .nkids   = 8,
-    .status  = menu_status,
-};
-
-const sn_screen_t sn_net_menu = {
-    .name    = "NETWORK",
-    .purpose = "Test the network the deck has joined: hosts, devices, speed.", .quote = "This is not 'Nam. This is bowling. There are rules.", /* The Big Lebowski */
-    .icon    = ICON_LAN,
-    .kids    = s_kids,
-    .nkids   = 7,
     .status  = menu_status,
 };
