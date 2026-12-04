@@ -24,6 +24,7 @@
 #include "deck_icons.h"
 #include "deck_net.h"
 #include "deck_theme.h"
+#include "deck_widgets.h"
 #include "net_tools.h"
 
 enum { JOB_PING, JOB_DNS, JOB_TRACE, JOB_PORT, JOB_WHOIS, JOB_N };
@@ -255,9 +256,15 @@ static void host_build(lv_obj_t *body, int job)
 {
     once();
     s_nt.screen_job = job;
-    lv_obj_t *row   = sn_row_box(body);
+    bool      port_scr = deck_portrait();
+    lv_obj_t *row       = sn_row_box(body);
     lv_obj_set_style_pad_column(row, 14, 0);
-    s_nt.host_ta = field(row, "HOST", "name or address", s_nt.host, job == JOB_PORT ? 620 : 820, 90);
+    if (port_scr) {
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_style_pad_row(row, 14, 0);
+    }
+    int32_t host_w = port_scr ? 440 : (job == JOB_PORT ? 620 : 820);
+    s_nt.host_ta = field(row, "HOST", "name or address", s_nt.host, host_w, 90);
     s_nt.port_ta = NULL;
     if (job == JOB_PORT) {
         char port[8];
@@ -520,6 +527,8 @@ static lv_obj_t *speed_cell(lv_obj_t *parent, const char *title, const char *uni
     lv_obj_t *un = lv_label_create(c);
     lv_obj_set_style_text_font(un, g_font.mono_b, 0);
     lv_obj_set_style_text_color(un, g_pal.label, 0);
+    lv_obj_set_width(un, LV_PCT(100));
+    lv_label_set_long_mode(un, LV_LABEL_LONG_MODE_WRAP);
     lv_label_set_text(un, unit);
     return v;
 }
@@ -531,6 +540,7 @@ static void speed_build(lv_obj_t *body)
     s_nt.state    = sn_note(body);
     lv_obj_set_style_text_font(s_nt.state, g_font.mono_b, 0);
     lv_obj_t *cells = sn_row_box(body);
+    if (deck_portrait()) lv_obj_set_flex_flow(cells, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_margin_top(cells, 30, 0);
     s_nt.v[0] = speed_cell(cells, "DOWNLOAD", "MEGABITS A SECOND");
     s_nt.v[1] = speed_cell(cells, "UPLOAD", "MEGABITS A SECOND");

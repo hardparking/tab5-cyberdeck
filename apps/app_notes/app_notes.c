@@ -375,7 +375,11 @@ static void show_sync(void)
     lv_obj_t *t = deck_label(head, g_font.disp_s, g_pal.accent, "// VAULT SYNC");
     lv_obj_align(t, LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_t *sub = deck_label(head, g_font.mono_s, g_pal.dim, "OBSIDIAN SELF-HOSTED LIVESYNC (COUCHDB)");
-    lv_obj_align(sub, LV_ALIGN_LEFT_MID, 190, 0);
+    if (deck_portrait()) {
+        lv_obj_add_flag(sub, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_align(sub, LV_ALIGN_LEFT_MID, 190, 0);
+    }
     lv_obj_t *back = tool_button(head, "BACK", sync_back_clicked, NULL);
     lv_obj_align(back, LV_ALIGN_RIGHT_MID, 0, 0);
 
@@ -386,7 +390,6 @@ static void show_sync(void)
     lv_obj_set_style_pad_column(cols, 20, 0);
 
     lv_obj_t *left = deck_panel(cols, DECK_CUT_TL | DECK_CUT_BR, 18);
-    lv_obj_set_size(left, 600, LV_PCT(100));
     lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(left, 20, 0);
     lv_obj_set_style_pad_row(left, 6, 0);
@@ -416,11 +419,10 @@ static void show_sync(void)
     lv_obj_set_style_pad_top(note, 8, 0);
 
     lv_obj_t *right = deck_panel(cols, DECK_CUT_TL | DECK_CUT_BR, 18);
-    lv_obj_set_height(right, LV_PCT(100));
-    lv_obj_set_flex_grow(right, 1);
     lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(right, 20, 0);
     lv_obj_set_style_pad_row(right, 10, 0);
+    deck_split(cols, left, right, 600, 460);
     lv_obj_t *srow = deck_box(right);
     lv_obj_set_width(srow, LV_PCT(100));
     lv_obj_set_height(srow, 50);
@@ -488,10 +490,13 @@ static void show_browser(const char *focus_name)
     if (folders) snprintf(fold, sizeof(fold), "%d FOLDER%s  ::  ", folders, folders == 1 ? "" : "S");
     snprintf(info, sizeof(info), "%s  ::  %s%d FILE%s  ::  %s", where, fold, files, files == 1 ? "" : "S",
              hal_storage_is_sd() ? "SD" : "INTERNAL FLASH");
+    bool port = deck_portrait();
     lv_obj_t *path = deck_label(head, g_font.mono_s, g_pal.dim, info);
     lv_label_set_long_mode(path, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(path, 640);
-    lv_obj_align(path, LV_ALIGN_LEFT_MID, 150, 0);
+    lv_obj_set_height(path, lv_font_get_line_height(g_font.mono_s));
+    lv_obj_set_width(path, port ? 260 : 640);
+    lv_obj_update_layout(t);
+    lv_obj_align(path, LV_ALIGN_LEFT_MID, lv_obj_get_width(t) + 24, 0);
     s_n.sync_open = false;
     lv_obj_t *nb = tool_button(head, "+ NEW", new_clicked, NULL);
     lv_obj_align(nb, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -501,7 +506,7 @@ static void show_browser(const char *focus_name)
     if (vault) {
         lv_obj_t *sb = tool_button(head, deck_sync_state() == SYNC_RUNNING ? "SYNCING" : "SYNC", sync_clicked, NULL);
         lv_obj_align(sb, LV_ALIGN_RIGHT_MID, -228, 0);
-        lv_obj_set_width(path, 520);
+        lv_obj_set_width(path, port ? 190 : 520);
     }
 
     lv_obj_t *list = deck_box(root);
@@ -715,9 +720,10 @@ static void open_doc(const char *name, mode_t_ mode)
     /* Toolbar */
     lv_obj_t *bar = deck_box(root);
     lv_obj_set_width(bar, LV_PCT(100));
-    lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_flow(bar, deck_portrait() ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(bar, 12, 0);
+    lv_obj_set_style_pad_row(bar, 8, 0);
     lv_obj_t *icon = deck_label(bar, g_font.icon_s, g_pal.accent, ICON_MARKDOWN);
     (void)icon;
     s_n.title = deck_label(bar, g_font.mono_l, g_pal.text, "");
@@ -735,11 +741,12 @@ static void open_doc(const char *name, mode_t_ mode)
     lv_obj_t *body = deck_box(root);
     lv_obj_set_width(body, LV_PCT(100));
     lv_obj_set_flex_grow(body, 1);
-    lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_flow(body, deck_portrait() ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(body, 16, 0);
+    lv_obj_set_style_pad_row(body, 16, 0);
 
     s_n.ta = lv_textarea_create(body);
-    lv_obj_set_height(s_n.ta, LV_PCT(100));
+    lv_obj_set_size(s_n.ta, LV_PCT(100), LV_PCT(100));
     lv_obj_set_flex_grow(s_n.ta, 1);
     lv_obj_set_style_text_font(s_n.ta, g_font.mono_m, 0);
     lv_obj_set_style_text_color(s_n.ta, g_pal.text, 0);
@@ -756,7 +763,7 @@ static void open_doc(const char *name, mode_t_ mode)
     free(text);
 
     s_n.preview = deck_panel(body, DECK_CUT_TL | DECK_CUT_BR, 18);
-    lv_obj_set_height(s_n.preview, LV_PCT(100));
+    lv_obj_set_size(s_n.preview, LV_PCT(100), LV_PCT(100));
     lv_obj_set_flex_grow(s_n.preview, 1);
     lv_obj_set_style_pad_all(s_n.preview, 24, 0);
     lv_obj_add_flag(s_n.preview, LV_OBJ_FLAG_SCROLLABLE);

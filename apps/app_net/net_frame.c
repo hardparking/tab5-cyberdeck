@@ -507,10 +507,12 @@ static void tiles_update(void)
 
 static void menu_build(const sn_screen_t *m)
 {
-    int n    = m->nkids > TILE_MAX ? TILE_MAX : m->nkids;
-    int cols = n <= 4 ? n : n <= 6 ? 3 : 4, rows = (n + cols - 1) / cols;
+    int n = m->nkids > TILE_MAX ? TILE_MAX : m->nkids;
     lv_obj_update_layout(s_fr.body);
     int32_t bw = lv_obj_get_content_width(s_fr.body), bh = lv_obj_get_content_height(s_fr.body), gap = 14;
+    int cols = n <= 4 ? n : n <= 6 ? 3 : 4;
+    while (cols > 1 && (bw - gap * (cols - 1)) / cols < 260) cols--; /* narrow (portrait) body: fewer, wider tiles */
+    int     rows = (n + cols - 1) / cols;
     int32_t w = (bw - gap * (cols - 1)) / cols, h = (bh - gap * (rows - 1)) / rows;
     if (w > 420) w = 420;
     if (h > 240) h = 240;
@@ -660,11 +662,13 @@ static void show(void)
     lv_obj_set_style_pad_row(s_fr.body, 8, 0);
 
     /* 3. The action bar. BACK is always its first button. */
-    s_fr.bar = plain(root);
-    lv_obj_set_size(s_fr.bar, LV_PCT(100), BAR_H);
-    lv_obj_set_flex_flow(s_fr.bar, LV_FLEX_FLOW_ROW);
+    bool port = deck_portrait();
+    s_fr.bar  = plain(root);
+    lv_obj_set_size(s_fr.bar, LV_PCT(100), port ? LV_SIZE_CONTENT : BAR_H);
+    lv_obj_set_flex_flow(s_fr.bar, port ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s_fr.bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(s_fr.bar, 10, 0);
+    lv_obj_set_style_pad_row(s_fr.bar, 10, 0);
     char back[40]; /* where it goes: LEAVE NET TOOLS at the home page, BACK TO NET TOOLS below it */
     if (s_fr.depth > 1) snprintf(back, sizeof(back), "BACK TO %s", s_fr.stack[s_fr.depth - 2]->name);
     else snprintf(back, sizeof(back), "LEAVE %s", s_fr.stack[0]->name);
@@ -674,7 +678,12 @@ static void show(void)
         menu_build(sc);
         if (s_fr.depth == 1) {
             lv_obj_t *hint = label(s_fr.bar, g_font.mono_m, g_pal.label, "ARROWS CHOOSE, ENTER OPENS, OR PRESS A TILE'S NUMBER");
-            lv_obj_set_style_margin_left(hint, 16, 0);
+            if (port) {
+                lv_obj_set_width(hint, LV_PCT(100));
+                lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
+            } else {
+                lv_obj_set_style_margin_left(hint, 16, 0);
+            }
         }
     } else if (sc->build) {
         s_fr.built = true;

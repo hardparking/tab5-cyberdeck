@@ -71,7 +71,13 @@ static const char *s_info_keys[INFO_COUNT] = {
 static lv_obj_t *column_panel(lv_obj_t *parent, int32_t w)
 {
     lv_obj_t *p = deck_panel(parent, DECK_CUT_TL | DECK_CUT_BR, 22);
-    lv_obj_set_size(p, w, LV_PCT(100));
+    /* Portrait: a scrolling single column, each panel sized to its content
+     * instead of a fixed width and the full page height. */
+    if (deck_portrait()) {
+        lv_obj_set_size(p, LV_PCT(100), LV_SIZE_CONTENT);
+    } else {
+        lv_obj_set_size(p, w, LV_PCT(100));
+    }
     deck_panel_set_tab(p, true);
     lv_obj_set_style_pad_all(p, 26, 0);
     lv_obj_set_flex_flow(p, LV_FLEX_FLOW_COLUMN);
@@ -283,7 +289,7 @@ static void open_clock_modal(lv_event_t *e)
     lv_obj_t *p = deck_panel(s_ui.modal, DECK_CUT_TL | DECK_CUT_BR, 22);
     deck_panel_set_tab(p, true);
     deck_panel_set_outline(p, g_pal.accent);
-    lv_obj_set_size(p, 760, LV_SIZE_CONTENT);
+    lv_obj_set_size(p, LV_MIN(760, lv_display_get_horizontal_resolution(NULL) - 48), LV_SIZE_CONTENT);
     lv_obj_center(p);
     lv_obj_set_style_pad_all(p, 30, 0);
     lv_obj_set_flex_flow(p, LV_FLEX_FLOW_COLUMN);
@@ -748,8 +754,18 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
     lv_obj_t *root = deck_box(outer);
     lv_obj_set_width(root, LV_PCT(100));
     lv_obj_set_flex_grow(root, 1);
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(root, 20, 0);
+    if (deck_portrait()) {
+        /* Three fixed-width columns (DISPLAY, NETWORK+TIME, SYSTEM) don't
+         * fit side by side at portrait width even two at a time: stack them
+         * as one scrolling column instead. */
+        lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(root, 20, 0);
+        lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(root, LV_DIR_VER);
+    } else {
+        lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(root, 20, 0);
+    }
     s_pages[0] = root;
     s_pages[1] = deck_box(outer);
     lv_obj_set_width(s_pages[1], LV_PCT(100));
@@ -884,7 +900,7 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
 
     /* ---- SYSTEM ---- */
     lv_obj_t *right = column_panel(root, 0);
-    lv_obj_set_flex_grow(right, 1);
+    if (!deck_portrait()) lv_obj_set_flex_grow(right, 1);
     lv_obj_set_style_pad_row(right, 8, 0);
     deck_section(right, "SYSTEM");
     for (int i = 0; i < INFO_COUNT; i++) s_ui.info[i] = kv_row(right, s_info_keys[i]);

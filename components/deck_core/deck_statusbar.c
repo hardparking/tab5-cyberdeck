@@ -110,22 +110,35 @@ static void build_left(deck_group_t *group, deck_app_t *app)
     lv_group_remove_obj(back);
 
     /* Path: "01 // TOOLS" on a group screen or a home tile's app,
-     * "TOOLS // TERMINAL" inside a group. */
-    lv_obj_t *title = deck_label(s_left, g_font.disp_m, g_pal.accent, "");
+     * "TOOLS // TERMINAL" inside a group. The smaller font leaves room for
+     * "FILES & MEDIA // PLAYER" before the clock on a group screen, and
+     * (portrait only, where the bar itself is much narrower) the same name
+     * plus index on any screen -- otherwise a long app name alone already
+     * fills the narrow bar with nothing left for the clock. */
+    const lv_font_t *path_font = (app && group) || deck_portrait() ? g_font.disp_s : g_font.disp_m;
+    lv_obj_t *title            = deck_label(s_left, path_font, g_pal.accent, "");
     if (app && group) {
         lv_label_set_text(title, group->name);
-        lv_obj_set_style_text_font(title, g_font.disp_s, 0); /* room for "FILES & MEDIA // PLAYER" before the clock */
     } else {
         lv_label_set_text_fmt(title, "%02d", deck_home_index(app, group) + 1);
     }
     lv_obj_set_style_pad_left(title, 14, 0);
-    deck_label(s_left, g_font.disp_m, g_pal.dim, "//");
-    deck_label(s_left, g_font.disp_m, g_pal.text, app ? app->name : group->name);
+    deck_label(s_left, path_font, g_pal.dim, "//");
+    deck_label(s_left, path_font, g_pal.text, app ? app->name : group->name);
 }
 
 static void set_indicator(lv_obj_t *row, const char *icon, const char *text, lv_color_t color)
 {
     deck_icon_text_set(row, icon, text, color);
+}
+
+/* Same, but the label drops in portrait: for indicators whose text is just
+ * a static name (the icon alone already says it), not data (a percentage,
+ * a count). The portrait bar is too narrow to fit icon trays with labels
+ * on every indicator alongside the path and the clock. */
+static void set_indicator_compact(lv_obj_t *row, const char *icon, const char *text, lv_color_t color)
+{
+    deck_icon_text_set(row, icon, deck_portrait() ? "" : text, color);
 }
 
 static void refresh(lv_timer_t *t)
@@ -144,8 +157,8 @@ static void refresh(lv_timer_t *t)
     snprintf(date_short, sizeof(date_short), "%02d %s", tm.tm_mday, months[tm.tm_mon]);
 
     bool kbd = hal_kbd_present();
-    set_indicator(s_kbd, kbd ? ICON_KEYBOARD : ICON_KEYBOARD_OFF, "KBD", kbd ? g_pal.accent : g_pal.dim);
-    set_indicator(s_sd, ICON_SD, "SD", hal_sd_mounted() ? g_pal.accent : g_pal.dim);
+    set_indicator_compact(s_kbd, kbd ? ICON_KEYBOARD : ICON_KEYBOARD_OFF, "KBD", kbd ? g_pal.accent : g_pal.dim);
+    set_indicator_compact(s_sd, ICON_SD, "SD", hal_sd_mounted() ? g_pal.accent : g_pal.dim);
     deck_update_tick(); /* startup and hourly update checks, and the popup */
     deck_saver_tick();  /* screen timeout */
     deck_orient_tick(); /* auto-rotate */
@@ -157,13 +170,13 @@ static void refresh(lv_timer_t *t)
     }
 
     switch (net_state()) {
-        case NET_CONNECTED: set_indicator(s_net, ICON_WIFI, "NET", g_pal.accent); break;
+        case NET_CONNECTED: set_indicator_compact(s_net, ICON_WIFI, "NET", g_pal.accent); break;
         case NET_CONNECTING:
         case NET_STARTING:
             /* Blink while joining. */
-            set_indicator(s_net, ICON_WIFI, "NET", (tm.tm_sec & 1) ? g_pal.warn : g_pal.dim);
+            set_indicator_compact(s_net, ICON_WIFI, "NET", (tm.tm_sec & 1) ? g_pal.warn : g_pal.dim);
             break;
-        default: set_indicator(s_net, ICON_WIFI_OFF, "NET", g_pal.dim); break;
+        default: set_indicator_compact(s_net, ICON_WIFI_OFF, "NET", g_pal.dim); break;
     }
 
     player_state_t ps = player_state();
@@ -214,27 +227,38 @@ static void refresh(lv_timer_t *t)
                       p.percent <= 15 && !p.charging ? g_pal.danger : g_pal.accent);
     }
 
-    /* With UPD and LINK up the indicators reach the centre: shorten the
-     * date, then drop it, rather than overlap. Home shows the version
-     * instead of a date; drop that too if a narrow (portrait) bar leaves no
-     * room for it rather than let it run into the hardware icons. */
+    /* `mid` used to sit at a fixed LV_ALIGN_CENTER of the whole bar, which
+     * only worked by luck: a wide path (group screens, "NN // APP") or a
+     * narrow (portrait) bar can leave it overlapping either side. Shorten
+     * the date, then drop it, rather than overlap; then centre whatever's
+     * left in the actual gap between `left` and `right`, not the bar's own
+     * centre, so it can never run into either side regardless of how wide
+     * they are. Home shows the version instead of a date; same treatment. */
+    lv_obj_update_layout(s_bar);
+    int32_t gap_x0 = lv_obj_get_x2(s_left) + 16;
+    int32_t gap_x1 = lv_obj_get_x(s_right) - 16;
     if (s_ver_mode) {
         lv_obj_remove_flag(s_ver, LV_OBJ_FLAG_HIDDEN);
         lv_obj_update_layout(s_bar);
-        if (lv_obj_get_x2(s_mid) + 24 >= lv_obj_get_x(s_right)) lv_obj_add_flag(s_ver, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    const char *forms[] = {date_full, date_short, NULL};
-    for (int i = 0; i < 3; i++) {
-        if (forms[i]) {
-            lv_obj_remove_flag(s_date, LV_OBJ_FLAG_HIDDEN);
-            lv_label_set_text(s_date, forms[i]);
-        } else {
-            lv_obj_add_flag(s_date, LV_OBJ_FLAG_HIDDEN);
+        if (lv_obj_get_width(s_mid) > gap_x1 - gap_x0) lv_obj_add_flag(s_ver, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        const char *forms[] = {date_full, date_short, NULL};
+        for (int i = 0; i < 3; i++) {
+            if (forms[i]) {
+                lv_obj_remove_flag(s_date, LV_OBJ_FLAG_HIDDEN);
+                lv_label_set_text(s_date, forms[i]);
+            } else {
+                lv_obj_add_flag(s_date, LV_OBJ_FLAG_HIDDEN);
+            }
+            lv_obj_update_layout(s_bar);
+            if (lv_obj_get_width(s_mid) <= gap_x1 - gap_x0) break;
         }
-        lv_obj_update_layout(s_bar);
-        if (lv_obj_get_x2(s_mid) + 24 < lv_obj_get_x(s_right)) break;
     }
+    lv_obj_update_layout(s_bar);
+    int32_t mid_w  = lv_obj_get_width(s_mid);
+    int32_t gap_w  = gap_x1 - gap_x0;
+    int32_t mid_x  = gap_x0 + (gap_w > mid_w ? (gap_w - mid_w) / 2 : 0);
+    lv_obj_align(s_mid, LV_ALIGN_LEFT_MID, mid_x, 0);
 }
 
 static lv_obj_t *indicator(lv_obj_t *parent)

@@ -305,7 +305,6 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
 
     /* Left: library */
     lv_obj_t *left = deck_panel(root, DECK_CUT_TL | DECK_CUT_BR, 22);
-    lv_obj_set_size(left, 500, LV_PCT(100));
     deck_panel_set_tab(left, true);
     lv_obj_set_style_pad_all(left, 22, 0);
     lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
@@ -326,11 +325,10 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
 
     /* Right: now playing */
     lv_obj_t *right = deck_panel(root, DECK_CUT_TL | DECK_CUT_BR, 22);
-    lv_obj_set_height(right, LV_PCT(100));
-    lv_obj_set_flex_grow(right, 1);
     lv_obj_set_style_pad_all(right, 26, 0);
     lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(right, 12, 0);
+    deck_split(root, left, right, 500, 320);
     deck_section(right, "NOW PLAYING");
     s_ui.title = deck_label(right, g_font.disp_m, g_pal.accent, "");
     lv_obj_set_width(s_ui.title, LV_PCT(100));

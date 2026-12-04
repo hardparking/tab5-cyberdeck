@@ -644,7 +644,6 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
 
     /* Left: browser */
     lv_obj_t *left = deck_panel(root, DECK_CUT_TL | DECK_CUT_BR, 22);
-    lv_obj_set_size(left, 560, LV_PCT(100));
     deck_panel_set_tab(left, true);
     lv_obj_set_style_pad_all(left, 22, 0);
     lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
@@ -671,11 +670,10 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
 
     /* Right: tabs */
     lv_obj_t *right = deck_panel(root, DECK_CUT_TL | DECK_CUT_BR, 22);
-    lv_obj_set_height(right, LV_PCT(100));
-    lv_obj_set_flex_grow(right, 1);
     lv_obj_set_style_pad_all(right, 22, 0);
     lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(right, 10, 0);
+    deck_split(root, left, right, 560, 340);
     lv_obj_t *tabs = deck_box(right);
     lv_obj_set_size(tabs, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(tabs, LV_FLEX_FLOW_ROW);

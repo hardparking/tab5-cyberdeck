@@ -314,14 +314,13 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
 
     lv_obj_t *root = deck_box(parent);
     lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_all(root, 20, 0);
-    lv_obj_set_style_pad_column(root, 20, 0);
+    lv_obj_set_style_pad_column(root, 20, 0); /* deck_split sets the flow */
 
-    /* Left: tape + input */
+    /* Left: tape + input (right in landscape, above the keypad in portrait) */
     lv_obj_t *left = deck_box(root);
-    lv_obj_set_height(left, LV_PCT(100));
-    lv_obj_set_flex_grow(left, 1);
+    s_ui.keypad_col = deck_box(root);
+    deck_split(root, s_ui.keypad_col, left, 520, LV_PCT(50));
     lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(left, 14, 0);
 
@@ -379,9 +378,7 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
     lv_obj_set_style_text_align(s_ui.preview, LV_TEXT_ALIGN_RIGHT, 0);
     s_ui.bases = deck_label(in, g_font.mono_s, g_pal.dim, "");
 
-    /* Right: keypad */
-    s_ui.keypad_col = deck_box(root);
-    lv_obj_set_size(s_ui.keypad_col, 520, LV_PCT(100));
+    /* Right: keypad (below the tape in portrait) */
     lv_obj_set_flex_flow(s_ui.keypad_col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(s_ui.keypad_col, 14, 0);
     lv_obj_t *tabs = deck_box(s_ui.keypad_col);

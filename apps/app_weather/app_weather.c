@@ -397,13 +397,11 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
 
     lv_obj_t *root = deck_box(parent);
     lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_all(root, 20, 0);
-    lv_obj_set_style_pad_column(root, 20, 0);
+    lv_obj_set_style_pad_column(root, 20, 0); /* deck_split sets the flow */
 
-    /* Left: now */
+    /* Left: now (above the trace+week in portrait) */
     lv_obj_t *hero = deck_panel(root, DECK_CUT_TL | DECK_CUT_BR, 22);
-    lv_obj_set_size(hero, 430, LV_PCT(100));
     deck_panel_set_tab(hero, true);
     lv_obj_set_style_pad_all(hero, 24, 0);
     lv_obj_set_flex_flow(hero, LV_FLEX_FLOW_COLUMN);
@@ -432,16 +430,19 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
 
     /* Right: trace + week */
     lv_obj_t *right = deck_box(root);
-    lv_obj_set_height(right, LV_PCT(100));
-    lv_obj_set_flex_grow(right, 1);
+    deck_split(root, hero, right, 430, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(right, 14, 0);
+    bool port = deck_portrait();
 
     lv_obj_t *head = deck_box(right);
     lv_obj_set_width(head, LV_PCT(100));
-    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+    /* Title + legend + 3 buttons is ~700px; portrait (672px) wraps to a
+     * second line rather than clipping the last button. */
+    lv_obj_set_flex_flow(head, port ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(head, 12, 0);
+    if (port) lv_obj_set_style_pad_row(head, 8, 0);
     lv_obj_t *t = deck_label(head, g_font.disp_s, g_pal.accent, "// 24H TRACE");
     lv_obj_set_flex_grow(t, 1);
     deck_label(head, g_font.mono_s, g_pal.accent, "TEMP");
@@ -481,12 +482,20 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
 
     lv_obj_t *week = deck_box(right);
     lv_obj_set_width(week, LV_PCT(100));
-    lv_obj_set_flex_flow(week, LV_FLEX_FLOW_ROW);
+    /* Portrait: 672px isn't enough for 7 cards side by side; wrap to a
+     * 4-then-3 grid instead of squeezing each card unreadably narrow. */
+    lv_obj_set_flex_flow(week, port ? LV_FLEX_FLOW_ROW_WRAP : LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(week, 10, 0);
+    if (port) lv_obj_set_style_pad_row(week, 10, 0);
     for (int i = 0; i < WX_DAYS; i++) {
         lv_obj_t *d = deck_panel(week, DECK_CUT_BR, 12);
         lv_obj_set_height(d, 196);
-        lv_obj_set_flex_grow(d, 1);
+        if (port) {
+            lv_obj_set_width(d, LV_PCT(31)); /* ~3-4 per row with the column gap */
+            lv_obj_set_flex_grow(d, 0);
+        } else {
+            lv_obj_set_flex_grow(d, 1);
+        }
         lv_obj_set_style_pad_ver(d, 12, 0);
         lv_obj_set_flex_flow(d, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_flex_align(d, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);

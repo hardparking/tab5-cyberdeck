@@ -549,8 +549,12 @@ static void show_hosts(void)
         lv_obj_align(w, LV_ALIGN_RIGHT_MID, 0, 0);
         if (i == s_t.sel || focus == NULL) focus = row;
     }
-    deck_label(root, g_font.mono_s, g_pal.dim,
+    lv_obj_t *hint = deck_label(root, g_font.mono_s, g_pal.dim,
                "[ENTER] CONNECT    [CTRL+N] NEW SSH    [CTRL+O] NEW OLLAMA    [DEL] REMOVE    [ESC] BACK");
+    if (deck_portrait()) {
+        lv_obj_set_width(hint, LV_PCT(100));
+        lv_label_set_long_mode(hint, LV_LABEL_LONG_MODE_WRAP);
+    }
     if (focus) {
         lv_group_focus_obj(focus);
         lv_obj_add_state(focus, LV_STATE_FOCUS_KEY);
