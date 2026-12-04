@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "deck_attr.h"
+#include "deck_hal.h"
 #include "deck_icons.h"
 #include "deck_net.h"
 #include "deck_theme.h"
@@ -40,6 +41,7 @@ enum { JOB_PING, JOB_DNS, JOB_TRACE, JOB_PORT, JOB_WHOIS, JOB_N };
 static struct {
     /* what is on screen (NULL when its screen is not up) */
     lv_obj_t   *host_ta, *port_ta, *state, *out, *v[4];
+    lv_obj_t   *osk; /* on-screen keyboard, only without a physical one */
     lv_timer_t *timer;
     int         screen_job; /* which of the four host screens is up, -1 for none */
     sn_list_t   list;
@@ -229,6 +231,12 @@ static void host_run(void)
     }
 }
 
+/* Without a physical keyboard, the on-screen one follows whichever field is focused. */
+static void ta_focused(lv_event_t *e)
+{
+    if (s_nt.osk) lv_keyboard_set_textarea(s_nt.osk, lv_event_get_target_obj(e));
+}
+
 /* A field to type in: the one thing on these screens that is neither text nor a button. */
 static lv_obj_t *field(lv_obj_t *row, const char *caption, const char *hint, const char *value, int32_t width, int max)
 {
@@ -249,6 +257,7 @@ static lv_obj_t *field(lv_obj_t *row, const char *caption, const char *hint, con
     lv_obj_set_style_border_width(ta, 2, 0);
     lv_obj_set_style_radius(ta, 4, 0);
     lv_group_add_obj(deck_input_group(), ta);
+    lv_obj_add_event_cb(ta, ta_focused, LV_EVENT_FOCUSED, NULL);
     return ta;
 }
 
@@ -289,6 +298,15 @@ static void host_build(lv_obj_t *body, int job)
     lv_label_set_text(s_nt.out, job == JOB_PORT ? "Tab moves between the two fields." : "");
     sn_action(HID_ENTER, "ENTER", s_verb[job], host_run);
     if (s_nt.job >= 0) sn_action_enable(host_run, false);
+
+    /* Touch-only (no keyboard attached): an on-screen one, bound to whichever field has focus. */
+    s_nt.osk = NULL;
+    if (!hal_kbd_present()) {
+        s_nt.osk = lv_keyboard_create(body);
+        lv_obj_set_size(s_nt.osk, LV_PCT(100), LV_PCT(40));
+        lv_keyboard_set_textarea(s_nt.osk, s_nt.host_ta);
+        lv_group_remove_obj(s_nt.osk);
+    }
 }
 
 static void ping_build(lv_obj_t *b) { host_build(b, JOB_PING); }
@@ -300,7 +318,7 @@ static void whois_build(lv_obj_t *b) { host_build(b, JOB_WHOIS); }
 static void host_destroy(void)
 {
     s_nt.screen_job = -1;
-    s_nt.host_ta = s_nt.port_ta = s_nt.state = s_nt.out = NULL;
+    s_nt.host_ta = s_nt.port_ta = s_nt.state = s_nt.out = s_nt.osk = NULL;
 }
 
 /* ---- LAN DEVICES ----------------------------------------------------------------- */
