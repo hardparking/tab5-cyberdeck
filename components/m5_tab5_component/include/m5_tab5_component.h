@@ -153,6 +153,22 @@ public:
     /// 读取 INA226 的全部测量值，仅在返回 ESP_OK ?@p out 中字段有效?
     esp_err_t ina226_read(ina226_reading_t* out);
 
+    // ── BMI270 IMU (accelerometer only) ──────────────────────────────────────
+
+    struct imu_accel_t {
+        int16_t x;  ///< raw chip-frame counts, BMI270_ACC_LSB_PER_G (16384) per g
+        int16_t y;
+        int16_t z;
+    };
+
+    /// Initialize the built-in BMI270 (I2C 0x68, SYS bus), accelerometer only.
+    /// Must be called after begin() succeeds.
+    esp_err_t imu_init();
+
+    /// Read the accelerometer. ESP_ERR_INVALID_STATE if imu_init() has not
+    /// succeeded.
+    esp_err_t imu_read_accel(imu_accel_t* out);
+
     // ── Accessors / 访问?───────────────────────────────────────────────────
 
     const m5tab5_variant_descriptor_t* variant() const;
@@ -193,6 +209,7 @@ private:
                                      ///< 不透明?m5tab5_rtc_rx8130_t*，在 rtc_init() 中分?
     void* ina226_handle_ = nullptr;  ///< Opaque m5tab5_ina226_t*, allocated in ina226_init() /
                                      ///< 不透明?m5tab5_ina226_t*，在 ina226_init() 中分?
+    void* imu_handle_ = nullptr;     ///< Opaque m5tab5_bmi270_t*, allocated in imu_init()
 };
 
 }  // namespace m5::tab5

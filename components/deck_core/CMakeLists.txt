@@ -8,6 +8,7 @@ idf_component_register(
         "deck_shell.c"
         "deck_update.c"
         "deck_saver.c"
+        "deck_orient.c"
         "deck_statusbar.c"
         "deck_launcher.c"
         "deck_boot.c"

@@ -23,6 +23,7 @@
 #include "drivers/lcd_st7123/m5tab5_lcd_st7123.h"
 #include "drivers/rtc_rx8130/m5tab5_rtc_rx8130.h"
 #include "drivers/ina226/m5tab5_ina226.h"
+#include "drivers/imu_bmi270/m5tab5_bmi270.h"
 #include "drivers/touch_gt911/m5tab5_touch_gt911.h"
 #include "drivers/touch_st7121/m5tab5_touch_st7121.h"
 #include "drivers/touch_st7123/m5tab5_touch_st7123.h"
@@ -472,6 +473,47 @@ esp_err_t m5tab5_component::ina226_read(ina226_reading_t* out)
     err = m5tab5_ina226_read_current(dev, &out->current_a);
     if (err != ESP_OK) return err;
     return m5tab5_ina226_read_power(dev, &out->power_w);
+}
+
+// ── BMI270 IMU (accelerometer only) ────────────────────────────────────────
+
+esp_err_t m5tab5_component::imu_init()
+{
+    static const char* TAG = "m5tab5.imu";
+
+    if (imu_handle_) {
+        return ESP_OK;  // Idempotent
+    }
+
+    i2c_bus_handle_t bus = m5tab5_get_sys_i2c_bus();
+    if (!bus) {
+        ESP_LOGE(TAG, "SYS I2C bus not available - call begin() first");
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    auto* ctx = new (std::nothrow) m5tab5_bmi270_t{};
+    if (!ctx) return ESP_ERR_NO_MEM;
+
+    m5tab5_bmi270_config_t cfg = {};
+    cfg.bus                    = bus;
+    cfg.i2c_addr                = BMI270_I2C_ADDR_TAB5;
+    cfg.freq_hz                 = 400000;
+
+    esp_err_t err = m5tab5_bmi270_init(&cfg, ctx);
+    if (err != ESP_OK) {
+        delete ctx;
+        return err;
+    }
+
+    imu_handle_ = ctx;
+    return ESP_OK;
+}
+
+esp_err_t m5tab5_component::imu_read_accel(imu_accel_t* out)
+{
+    if (!imu_handle_ || !out) return ESP_ERR_INVALID_STATE;
+    auto* dev = static_cast<m5tab5_bmi270_t*>(imu_handle_);
+    return m5tab5_bmi270_read_accel_raw(dev, &out->x, &out->y, &out->z);
 }
 
 }  // namespace m5::tab5

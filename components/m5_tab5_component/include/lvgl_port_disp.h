@@ -134,6 +134,24 @@ lv_display_t *lvgl_port_add_disp_rgb(const lvgl_disp_cfg_t *disp_cfg, const lvgl
 esp_err_t lvgl_port_remove_disp(lv_display_t *disp);
 
 /**
+ * DECK//OS: change orientation at runtime on a DSI display created with
+ * avoid_tearing + use_ppa + sw_rotate. LVGL's own rotation stays 0 always in
+ * this mode (see lvgl_port_disp.cpp); this resizes the LVGL display
+ * (90/270 -> vres x hres, 0/180 -> hres x vres, where hres/vres are the
+ * panel's fixed physical dimensions) and sets the port's own rotation state,
+ * which the flush callback already reads to decide whether/how to run the
+ * PPA. Forces the next two refreshes to be full frames.
+ *
+ * Must be called from the LVGL task (or with the LVGL lock held) -- it goes
+ * through lv_display_set_resolution(), same as any other LVGL display call.
+ *
+ * @return ESP_ERR_INVALID_ARG if disp is NULL or has no port context,
+ *         ESP_ERR_NOT_SUPPORTED if the display isn't in PPA-rotation mode,
+ *         ESP_OK otherwise (including when the rotation is unchanged).
+ */
+esp_err_t lvgl_port_disp_set_ppa_rotation(lv_display_t *disp, lv_display_rotation_t rotation);
+
+/**
  * @brief 通知 LVGL 数据已刷新到 LCD
  *
  * @param disp LVGL 显示句柄

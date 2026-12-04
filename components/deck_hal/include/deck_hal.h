@@ -41,6 +41,19 @@ void hal_backlight_set(uint8_t percent);   /* 3..100 (never fully dark) */
  * out; on restores the saved brightness and keyboard light. */
 void hal_display_power(bool on);
 
+/* Orientation. Landscape is 1280x720 (HAL_SCREEN_W/H) with the keyboard
+ * edge below; portrait is 720x1280. LVGL thread only (or with
+ * hal_lvgl_lock held) -- changing it resizes the LVGL display and remaps
+ * touch; the caller rebuilds the UI. Not persisted: every boot starts in
+ * landscape. */
+typedef enum {
+    HAL_ORIENT_LANDSCAPE = 0,
+    HAL_ORIENT_PORTRAIT  = 1,
+} hal_orient_t;
+
+bool         hal_display_set_orient(hal_orient_t o); /* true if the screen is now in `o` */
+hal_orient_t hal_display_orient(void);
+
 /* ---- Keyboard ------------------------------------------------------------ */
 
 /* One key transition from the Tab5 Keyboard in HID mode.
@@ -89,6 +102,22 @@ typedef struct {
 } hal_power_t;
 
 void hal_power_read(hal_power_t *out);
+
+/* ---- Motion ---------------------------------------------------------------
+ * Gravity from the built-in accelerometer, in milli-g, already turned into
+ * the screen's frame by the board layer:
+ *   y_mg ~ +1000 when the LANDSCAPE bottom edge (keyboard side) points down,
+ *   x_mg ~ +1000 when the PORTRAIT  bottom edge points down,
+ *   z_mg ~ +1000 lying flat, screen up (informational only).
+ * valid is false if there is no IMU or the read failed. */
+typedef struct {
+    bool    valid;
+    int16_t x_mg;
+    int16_t y_mg;
+    int16_t z_mg;
+} hal_imu_t;
+
+void hal_imu_read(hal_imu_t *out);
 
 /* ---- Clock --------------------------------------------------------------- */
 

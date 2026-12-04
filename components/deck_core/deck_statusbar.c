@@ -17,6 +17,7 @@
 #include "deck_portal.h"
 #include "deck_icons.h"
 #include "deck_notice.h"
+#include "deck_orient.h"
 #include "deck_shell.h"
 #include "deck_theme.h"
 #include "deck_saver.h"
@@ -28,6 +29,7 @@ static lv_obj_t *s_left;
 static lv_obj_t *s_clock;
 static lv_obj_t *s_date;
 static lv_obj_t *s_ver; /* home screen: the version sits where the clock is */
+static bool s_ver_mode;
 static lv_obj_t *s_mid, *s_right;
 static lv_obj_t *s_kbd;
 static lv_obj_t *s_sd;
@@ -85,11 +87,13 @@ static void build_left(deck_group_t *group, deck_app_t *app)
         lv_obj_add_flag(s_clock, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_date, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(s_ver, LV_OBJ_FLAG_HIDDEN);
+        s_ver_mode = true;
         return;
     }
     lv_obj_remove_flag(s_clock, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(s_date, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_ver, LV_OBJ_FLAG_HIDDEN);
+    s_ver_mode = false;
     lv_obj_t *back = deck_button(s_left, "HOME", g_font.disp_s);
     /* Prepend a house icon to the button's label. */
     lv_obj_set_flex_flow(back, LV_FLEX_FLOW_ROW);
@@ -144,6 +148,7 @@ static void refresh(lv_timer_t *t)
     set_indicator(s_sd, ICON_SD, "SD", hal_sd_mounted() ? g_pal.accent : g_pal.dim);
     deck_update_tick(); /* startup and hourly update checks, and the popup */
     deck_saver_tick();  /* screen timeout */
+    deck_orient_tick(); /* auto-rotate */
     if (ota_state() == OTA_AVAILABLE) {
         lv_obj_remove_flag(s_upd, LV_OBJ_FLAG_HIDDEN);
         set_indicator(s_upd, ICON_BOLT, "UPD", (tm.tm_sec & 1) ? g_pal.accent2 : g_pal.dim);
@@ -210,9 +215,16 @@ static void refresh(lv_timer_t *t)
     }
 
     /* With UPD and LINK up the indicators reach the centre: shorten the
-     * date, then drop it, rather than overlap. */
+     * date, then drop it, rather than overlap. Home shows the version
+     * instead of a date; drop that too if a narrow (portrait) bar leaves no
+     * room for it rather than let it run into the hardware icons. */
+    if (s_ver_mode) {
+        lv_obj_remove_flag(s_ver, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_update_layout(s_bar);
+        if (lv_obj_get_x2(s_mid) + 24 >= lv_obj_get_x(s_right)) lv_obj_add_flag(s_ver, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
     const char *forms[] = {date_full, date_short, NULL};
-    if (!lv_obj_has_flag(s_ver, LV_OBJ_FLAG_HIDDEN)) return; /* home: version, no date */
     for (int i = 0; i < 3; i++) {
         if (forms[i]) {
             lv_obj_remove_flag(s_date, LV_OBJ_FLAG_HIDDEN);

@@ -882,3 +882,41 @@ esp_err_t lvgl_port_remove_disp(lv_display_t *disp)
 
     return ESP_OK;
 }
+
+/*******************************************************************************
+ * Public API: Runtime orientation change (DSI + avoid_tearing + PPA mode)
+ ******************************************************************************/
+esp_err_t lvgl_port_disp_set_ppa_rotation(lv_display_t *disp, lv_display_rotation_t rotation)
+{
+    if (!disp) return ESP_ERR_INVALID_ARG;
+    lvgl_disp_ctx_t *ctx = (lvgl_disp_ctx_t *)lv_display_get_driver_data(disp);
+    if (!ctx) return ESP_ERR_INVALID_ARG;
+    if (!(ctx->flags.avoid_tearing && ctx->flags.use_ppa && ctx->flags.sw_rotate)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (ctx->current_rotation == rotation) return ESP_OK;
+
+    /* ctx->hres/ctx->vres are the panel's fixed physical dimensions (720x1280
+     * for Tab5). 90/270 presents LVGL with the panel's long side as width;
+     * 0/180 presents it as the panel's own native portrait shape. */
+    bool swapped = (rotation == LV_DISPLAY_ROTATION_90 || rotation == LV_DISPLAY_ROTATION_270);
+    int32_t new_hor = swapped ? (int32_t)ctx->vres : (int32_t)ctx->hres;
+    int32_t new_ver = swapped ? (int32_t)ctx->hres : (int32_t)ctx->vres;
+
+    /* This fires LV_EVENT_RESOLUTION_CHANGED, whose handler
+     * (disp_resolution_changed_cb) sets ctx->current_rotation from LVGL's
+     * own rotation -- which stays LV_DISPLAY_ROTATION_0 the whole time in
+     * this mode (see add_disp_common()'s skip of lv_display_set_rotation()).
+     * Setting ctx->current_rotation ourselves right after is what actually
+     * takes effect; the flush callback already branches correctly on any of
+     * the 4 values via the existing ppa_do_rotate()/ppa_rotate_region() code
+     * (rotation 0 needs no PPA pass at all -- LVGL's buffer already matches
+     * the panel's native layout -- so no changes were needed there). */
+    lv_display_set_resolution(disp, new_hor, new_ver);
+    ctx->current_rotation = rotation;
+    ctx->dirty_valid       = false;
+    ctx->full_frames       = 2;
+
+    ESP_LOGI(TAG, "orientation: %dx%d, rotation=%d", (int)new_hor, (int)new_ver, (int)rotation);
+    return ESP_OK;
+}

@@ -51,6 +51,31 @@ static uint8_t s_kbd_fw;
 static bool s_rtc_ok;
 static bool s_ina_ok;
 static SemaphoreHandle_t s_ina_mutex;
+static bool s_imu_ok;
+static lv_display_t *s_disp;
+static lv_indev_t *s_touch;
+static hal_orient_t s_orient = HAL_ORIENT_LANDSCAPE;
+
+/* Which chip axis (0=X 1=Y 2=Z) feeds each screen axis, and its sign, so
+ * that hal_imu_t means what deck_hal.h says. Calibrated on hardware
+ * 2026-12-03 (raw accel, chip frame, +-16384 counts/g):
+ *   flat, screen up:             x=  7 y=-10 z=-991
+ *   landscape, keyboard edge down: x= 980..1053 y= -10..113 z= 103..-287 (settling)
+ *   portrait bottom-edge down (landscape's left edge down): x= 21..38 y= 975..991 z= -50..-203
+ *   landscape right edge down (= portrait's opposite bottom): x=137..231 y=-939..-978 z=-119..-166
+ * i.e. chip Y is the portrait axis, chip X is the landscape axis, chip Z
+ * needs inverting to read +1g screen-up. */
+#define IMU_SCR_X_SRC  1
+#define IMU_SCR_X_SIGN (+1)
+#define IMU_SCR_Y_SRC  0
+#define IMU_SCR_Y_SIGN (+1)
+#define IMU_SCR_Z_SRC  2
+#define IMU_SCR_Z_SIGN (-1)
+/* PPA/touch angle for portrait: 0 = panel native. Confirmed on hardware
+ * 2026-12-03 -- native portrait reads right-side-up with the keyboard
+ * connector on the right edge and USB-C at the bottom. */
+#define PORTRAIT_ROTATION LV_DISPLAY_ROTATION_0
+#define IMU_CALIB_LOG 0 /* 1: log raw accel every 500 ms for bring-up; 0 for normal builds */
 static bool s_sd_ok;
 static sdmmc_card_t *s_card;
 static nvs_handle_t s_nvs;
@@ -104,6 +129,7 @@ static bool display_init(void)
         ESP_LOGE(TAG, "lvgl_port_add_disp_dsi failed");
         return false;
     }
+    s_disp = disp;
 
     esp_lcd_touch_handle_t tp = s_board.touch_panel();
     if (tp != nullptr) {
@@ -113,6 +139,7 @@ static bool display_init(void)
         lv_indev_t *touch          = lvgl_port_add_touch(&touch_cfg);
         if (touch != nullptr) {
             lvgl_port_set_touch_rotation(touch, LV_DISPLAY_ROTATION_90);
+            s_touch = touch;
         } else {
             ESP_LOGW(TAG, "touch indev not added");
         }
@@ -190,6 +217,23 @@ void hal_display_power(bool on)
     backlight_duty(on ? s_backlight : 0);
     if (s_kbd_present) kbd_light_apply();
 }
+
+bool hal_display_set_orient(hal_orient_t o)
+{
+    if (o == s_orient) return true;
+    if (!s_disp) return false;
+    lv_display_rotation_t rot = (o == HAL_ORIENT_PORTRAIT) ? PORTRAIT_ROTATION : LV_DISPLAY_ROTATION_90;
+    if (lvgl_port_disp_set_ppa_rotation(s_disp, rot) != ESP_OK) {
+        ESP_LOGW(TAG, "orientation change to %d failed", (int)o);
+        return false;
+    }
+    if (s_touch) lvgl_port_set_touch_rotation(s_touch, rot);
+    s_orient = o;
+    ESP_LOGI(TAG, "orientation: %s", o == HAL_ORIENT_PORTRAIT ? "portrait" : "landscape");
+    return true;
+}
+
+hal_orient_t hal_display_orient(void) { return s_orient; }
 
 static bool kbd_try_attach(void)
 {
@@ -309,6 +353,24 @@ void hal_power_read(hal_power_t *out)
     out->amps     = -r.current_a;
     out->percent  = pack_percent(r.bus_voltage_v);
     out->charging = out->amps > 0.02f;
+}
+
+/* ---- Motion ---------------------------------------------------------------
+ * The LVGL task and the (debug-only) calibration task are the only callers;
+ * i2c_bus serializes bus access, so no mutex is needed here. */
+
+void hal_imu_read(hal_imu_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (!s_imu_ok) return;
+    m5tab5_component::imu_accel_t r = {};
+    if (s_board.imu_read_accel(&r) != ESP_OK) return;
+    const int32_t lsb_per_g = 16384; /* BMI270 +-2 g range, set at init (m5tab5_bmi270.cpp) */
+    int16_t c[3]            = {r.x, r.y, r.z};
+    out->x_mg    = (int16_t)(IMU_SCR_X_SIGN * (int32_t)c[IMU_SCR_X_SRC] * 1000 / lsb_per_g);
+    out->y_mg    = (int16_t)(IMU_SCR_Y_SIGN * (int32_t)c[IMU_SCR_Y_SRC] * 1000 / lsb_per_g);
+    out->z_mg    = (int16_t)(IMU_SCR_Z_SIGN * (int32_t)c[IMU_SCR_Z_SRC] * 1000 / lsb_per_g);
+    out->valid   = true;
 }
 
 /* ---- Clock --------------------------------------------------------------- */
@@ -745,6 +807,23 @@ static void name_board(void)
              ci.cores);
 }
 
+#if IMU_CALIB_LOG
+/* Bring-up only: log raw accel (== mapped mg right now, since the IMU_SCR_*
+ * constants above start as an identity mapping) every 500 ms so the axis
+ * and sign for each screen direction can be read off by holding the deck
+ * in each pose. Remove or set IMU_CALIB_LOG to 0 once calibrated. */
+static void imu_calib_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        hal_imu_t a;
+        hal_imu_read(&a);
+        ESP_LOGI(TAG, "imu raw/mapped: x=%5d y=%5d z=%5d mg", a.x_mg, a.y_mg, a.z_mg);
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+}
+#endif
+
 bool hal_init(void)
 {
     nvs_init();
@@ -782,11 +861,20 @@ bool hal_init(void)
     s_ina_mutex = xSemaphoreCreateMutex();
     s_ina_ok    = s_board.ina226_init() == ESP_OK;
 
+    s_imu_ok = s_board.imu_init() == ESP_OK;
+    if (!s_imu_ok) ESP_LOGW(TAG, "IMU not found");
+#if IMU_CALIB_LOG
+    if (s_imu_ok) xTaskCreatePinnedToCore(imu_calib_task, "imu_cal", 3072, nullptr, 2, nullptr, 0);
+#endif
+
     sd_mount();
     if (!s_sd_ok) flash_fs_mount();
 
     s_key_q = xQueueCreate(64, sizeof(hal_key_t));
     xTaskCreatePinnedToCore(kbd_monitor_task, "kbd_mon", 4096, nullptr, 4, nullptr, 0);
+#if IMU_CALIB_LOG
+    hal_display_set_orient(HAL_ORIENT_PORTRAIT); /* bring-up only: force portrait to check the edge mapping */
+#endif
     return true;
 }
 

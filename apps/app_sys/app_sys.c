@@ -14,6 +14,7 @@
 #include "deck_hal.h"
 #include "deck_icons.h"
 #include "deck_modal.h"
+#include "deck_orient.h"
 #include "deck_saver.h"
 #include "deck_update.h"
 #include "deck_net.h"
@@ -124,6 +125,12 @@ static void boot_changed(lv_event_t *e)
 {
     bool on = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED);
     hal_cfg_set_i32("boot", on);
+}
+
+static void autorot_changed(lv_event_t *e)
+{
+    bool on = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED);
+    deck_orient_set_enabled(on);
 }
 
 static const char *const s_kbd_names[3] = {"OFF", "LOW", "HIGH"};
@@ -781,6 +788,8 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
     lv_obj_align(kb, LV_ALIGN_RIGHT_MID, 0, 0);
     row = setting_row(left, ICON_PALETTE, "KBD THEME COLOR");
     add_switch(row, hal_cfg_get_i32("kbd_theme", 0) != 0, kbd_theme_changed);
+    row = setting_row(left, ICON_REFRESH, "AUTO-ROTATE");
+    add_switch(row, deck_orient_enabled(), autorot_changed);
     /* Screen timeout (a drifting clock after this long idle, then sleep) and
      * sleep now, which is also Alt+0 or a tap on the clock. One row: the
      * column has no room for two. */

@@ -65,6 +65,26 @@ void hal_power_read(hal_power_t *out)
     out->charging = false;
 }
 
+/* No IMU in the sim: auto-rotate never triggers on its own here. Use the
+ * sim's own debug rotate toggle (see sim/main.c) to test layouts instead. */
+void hal_imu_read(hal_imu_t *out) { memset(out, 0, sizeof(*out)); }
+
+static hal_orient_t s_orient = HAL_ORIENT_LANDSCAPE;
+
+bool hal_display_set_orient(hal_orient_t o)
+{
+    if (o == s_orient) return true;
+    lv_display_t *disp = lv_display_get_default();
+    if (!disp) return false;
+    int32_t h = lv_display_get_horizontal_resolution(disp);
+    int32_t v = lv_display_get_vertical_resolution(disp);
+    lv_display_set_resolution(disp, v, h);
+    s_orient = o;
+    return true;
+}
+
+hal_orient_t hal_display_orient(void) { return s_orient; }
+
 bool hal_rtc_set(const struct tm *t)
 {
     printf("[sim] clock set to %04d-%02d-%02d %02d:%02d (not applied to host)\n", t->tm_year + 1900,
