@@ -8,7 +8,10 @@
  *   deck_sim --headless [--no-boot] [--wifi] [--accent N] [--set KEY=VALUE]...
  *            [--key MS:SPEC]...   SPEC like esc, enter, left, a, 5, comma, alt+2, ctrl+s, shift+9
  *            [--tap MS:X,Y]...
- *            [--shot MS:FILE.ppm]... [--stub-apps N]
+ *            [--shot MS:FILE.ppm]... [--stub-apps N] [--portrait]
+ *
+ * --portrait creates the display at 720x1280 instead of 1280x720, for
+ * checking a screen's portrait layout without real hardware or the IMU.
  */
 #include <SDL.h>
 #include <stdio.h>
@@ -138,10 +141,12 @@ static void write_ppm(lv_display_t *disp, const char *path)
         fprintf(stderr, "cannot write %s\n", path);
         return;
     }
-    fprintf(f, "P6\n%d %d\n255\n", HAL_SCREEN_W, HAL_SCREEN_H);
-    for (int y = 0; y < HAL_SCREEN_H; y++) {
+    int32_t w = lv_display_get_horizontal_resolution(disp);
+    int32_t h = lv_display_get_vertical_resolution(disp);
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (int y = 0; y < h; y++) {
         const uint16_t *row = (const uint16_t *)(buf->data + (size_t)y * buf->header.stride);
-        for (int x = 0; x < HAL_SCREEN_W; x++) {
+        for (int x = 0; x < w; x++) {
             uint16_t c     = row[x];
             uint8_t rgb[3] = {(uint8_t)(((c >> 11) & 0x1F) * 255 / 31), (uint8_t)(((c >> 5) & 0x3F) * 255 / 63),
                               (uint8_t)((c & 0x1F) * 255 / 31)};
@@ -159,12 +164,14 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
     lv_display_flush_ready(disp);
 }
 
-static int run_headless(void)
+static int run_headless(bool portrait)
 {
+    int32_t w = portrait ? HAL_SCREEN_H : HAL_SCREEN_W;
+    int32_t h = portrait ? HAL_SCREEN_W : HAL_SCREEN_H;
     lv_tick_set_cb(fake_tick);
-    lv_display_t *disp = lv_display_create(HAL_SCREEN_W, HAL_SCREEN_H);
+    lv_display_t *disp = lv_display_create(w, h);
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
-    size_t size = (size_t)HAL_SCREEN_W * HAL_SCREEN_H * 2;
+    size_t size = (size_t)w * h * 2;
     void *fb    = malloc(size);
     lv_display_set_buffers(disp, fb, NULL, size, LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(disp, flush_cb);
@@ -272,7 +279,7 @@ static void list_boot(void)
 
 int main(int argc, char **argv)
 {
-    bool headless = false, boot = true, list = false;
+    bool headless = false, boot = true, list = false, portrait = false;
     int accent    = -1;
     int stubs     = 0;
     for (int i = 1; i < argc; i++) {
@@ -280,6 +287,8 @@ int main(int argc, char **argv)
         const char *v = (i + 1 < argc) ? argv[i + 1] : "";
         if (strcmp(a, "--headless") == 0) {
             headless = true;
+        } else if (strcmp(a, "--portrait") == 0) {
+            portrait = true;
         } else if (strcmp(a, "--list") == 0) {
             list = true; /* print what this boot registers and exit (for the tests) */
         } else if (strcmp(a, "--realtime") == 0) {
@@ -346,10 +355,10 @@ int main(int argc, char **argv)
     lv_init();
     lv_display_t *disp;
     if (headless) {
-        run_headless();
+        run_headless(portrait);
         disp = lv_display_get_default();
     } else {
-        disp = lv_sdl_window_create(HAL_SCREEN_W, HAL_SCREEN_H);
+        disp = lv_sdl_window_create(portrait ? HAL_SCREEN_H : HAL_SCREEN_W, portrait ? HAL_SCREEN_W : HAL_SCREEN_H);
         lv_sdl_window_set_title(disp, "DECK//OS sim");
         lv_sdl_mouse_create();
         SDL_AddEventWatch(key_watch, NULL);

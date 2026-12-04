@@ -59,6 +59,21 @@ lv_obj_t *deck_chip(lv_obj_t *parent, const char *text, lv_color_t color);
 /* Draw the faint HUD grid behind `obj`'s children. */
 void deck_grid_bg(lv_obj_t *obj);
 
+/* True when the display is taller than it is wide (720x1280). Read it while
+ * building a screen: a rotation rebuilds every screen from on_start(). */
+bool deck_portrait(void);
+
+/* Lay out a two-pane screen. `row` holds the two panes, `side` and `main`, in
+ * any order (child order is kept: whichever is added first ends up on top in
+ * portrait).
+ * Landscape: row flows left to right, side is side_w wide and full height,
+ *            main grows across the rest.
+ * Portrait:  row flows top to bottom, side is full width and side_h tall
+ *            (pixels, LV_PCT() of the row, or LV_SIZE_CONTENT), main grows
+ *            down the rest. The row's pad_column carries over as pad_row.
+ * Call once both panes exist, before or after they are filled. */
+void deck_split(lv_obj_t *row, lv_obj_t *side, lv_obj_t *main, int32_t side_w, int32_t side_h);
+
 #ifdef __cplusplus
 }
 #endif

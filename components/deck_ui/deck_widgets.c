@@ -469,3 +469,26 @@ void deck_grid_bg(lv_obj_t *obj)
 {
     lv_obj_add_event_cb(obj, grid_draw, LV_EVENT_DRAW_MAIN, NULL);
 }
+
+bool deck_portrait(void)
+{
+    /* NULL = default display; both calls already return post-rotation values. */
+    return lv_display_get_vertical_resolution(NULL) > lv_display_get_horizontal_resolution(NULL);
+}
+
+void deck_split(lv_obj_t *row, lv_obj_t *side, lv_obj_t *main, int32_t side_w, int32_t side_h)
+{
+    int32_t gap = lv_obj_get_style_pad_column(row, LV_PART_MAIN);
+    if (deck_portrait()) {
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(row, gap, 0);
+        lv_obj_set_size(side, LV_PCT(100), side_h);
+        lv_obj_set_width(main, LV_PCT(100));
+    } else {
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_size(side, side_w, LV_PCT(100));
+        lv_obj_set_height(main, LV_PCT(100));
+    }
+    lv_obj_set_flex_grow(side, 0);
+    lv_obj_set_flex_grow(main, 1);
+}

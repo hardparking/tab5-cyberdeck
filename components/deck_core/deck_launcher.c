@@ -23,10 +23,10 @@
 #include "deck_theme.h"
 #include "deck_widgets.h"
 
-#define ROW_W 1232   /* content width inside the launcher padding */
-#define TILE_H 470   /* height of the tile area */
 #define TILE_GAP 18
-#define PANEL_W 360  /* home: the live panel column */
+#define PANEL_W 360          /* home: the live panel column, landscape */
+#define LIVE_H_PORTRAIT 380  /* home: the live panel height, portrait (sits above the grid) */
+#define LAUNCHER_CHROME_H 250 /* header + padding + ticker; vres minus this is the tile area height */
 #define MAX_TILES DECK_GROUP_APPS
 
 static lv_obj_t *s_tiles[MAX_TILES];
@@ -342,10 +342,15 @@ void deck_launcher_create(lv_obj_t *parent, deck_group_t *group)
     lv_obj_set_width(head, LV_PCT(100));
     lv_obj_t *title = deck_label(head, g_font.disp_s, g_pal.accent, "// SELECT MODULE");
     if (group) lv_label_set_text_fmt(title, "// %s", group->name);
-    s_uptime = deck_label(head, g_font.mono_s, g_pal.dim, "");
+    bool port = deck_portrait();
+    s_uptime  = deck_label(head, g_font.mono_s, g_pal.dim, "");
     lv_obj_align(s_uptime, LV_ALIGN_RIGHT_MID, 0, 0);
-    /* Shortcut hint; tapping it opens the list too. */
-    lv_obj_t *hint = deck_label(head, g_font.mono_s, g_pal.dim, group ? "ESC OR DEL: BACK TO DECK    SHORTCUTS: ALT+H" : "SHORTCUTS: ALT+H");
+    if (port) lv_obj_add_flag(s_uptime, LV_OBJ_FLAG_HIDDEN); /* no room next to the title and hint */
+    /* Shortcut hint; tapping it opens the list too. Shortened in portrait so
+     * it doesn't collide with the title in the narrower header. */
+    const char *hint_text = port ? (group ? "ESC: BACK  ALT+H" : "ALT+H")
+                                  : (group ? "ESC OR DEL: BACK TO DECK    SHORTCUTS: ALT+H" : "SHORTCUTS: ALT+H");
+    lv_obj_t *hint = deck_label(head, g_font.mono_s, g_pal.dim, hint_text);
     lv_obj_align(hint, LV_ALIGN_CENTER, 0, 0);
     lv_obj_add_flag(hint, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(hint, 14);
@@ -366,28 +371,55 @@ void deck_launcher_create(lv_obj_t *parent, deck_group_t *group)
             s_items[s_tile_count++] = *deck_home_tile(i);
         }
     }
-    int n    = s_tile_count;
-    s_cols   = (group && n > 6) ? 4 : 3;
-    int rows = n > 6 ? 3 : 2; /* APPS: 3x2 up to 6, 4x3 for 7 to 12 */
+    int n = s_tile_count;
+    int rows;
+    if (!port) {
+        s_cols = (group && n > 6) ? 4 : 3;
+        rows   = (group && n > 6) ? 3 : 2; /* APPS: 3x2 up to 6, 4x3 for 7 to 12 */
+    } else {
+        s_cols = (group && n > 6) ? 3 : 2; /* narrower screen: one fewer column */
+        rows   = (group && n > 6) ? 4 : 3;
+    }
+
+    int32_t row_w  = lv_display_get_horizontal_resolution(NULL) - 48; /* 1232 landscape, 672 portrait */
+    int32_t area_h = lv_display_get_vertical_resolution(NULL) - LAUNCHER_CHROME_H;
 
     lv_obj_t *area = deck_box(root);
-    lv_obj_set_size(area, ROW_W, TILE_H);
-    lv_obj_set_flex_flow(area, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(area, TILE_GAP, 0);
-    int32_t grid_w = ROW_W;
+    int32_t grid_w = row_w, grid_h = area_h;
     if (!group) {
-        deck_live_create(area, PANEL_W, TILE_H);
-        grid_w = ROW_W - PANEL_W - TILE_GAP;
-    }
-    lv_obj_t *grid = deck_box(area);
-    lv_obj_set_size(grid, grid_w, TILE_H);
-    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_style_pad_column(grid, TILE_GAP, 0);
-    lv_obj_set_style_pad_row(grid, TILE_GAP, 0);
-    int32_t tile_w = (grid_w - (s_cols - 1) * TILE_GAP) / s_cols;
-    int32_t tile_h = (TILE_H - (rows - 1) * TILE_GAP) / rows;
-    for (int i = 0; i < n; i++) {
-        s_tiles[i] = build_tile(grid, i, tile_w, tile_h);
+        lv_obj_t *live = deck_live_create(area, PANEL_W, area_h);
+        lv_obj_t *grid = deck_box(area);
+        lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_style_pad_column(grid, TILE_GAP, 0);
+        lv_obj_set_style_pad_row(grid, TILE_GAP, 0);
+        lv_obj_set_size(area, row_w, area_h);
+        deck_split(area, live, grid, PANEL_W, LIVE_H_PORTRAIT);
+        if (port) {
+            grid_w = row_w;
+            grid_h = area_h - LIVE_H_PORTRAIT - TILE_GAP;
+        } else {
+            grid_w = row_w - PANEL_W - TILE_GAP;
+            grid_h = area_h;
+        }
+        int32_t tile_w = (grid_w - (s_cols - 1) * TILE_GAP) / s_cols;
+        int32_t tile_h = (grid_h - (rows - 1) * TILE_GAP) / rows;
+        for (int i = 0; i < n; i++) {
+            s_tiles[i] = build_tile(grid, i, tile_w, tile_h);
+        }
+    } else {
+        lv_obj_set_flex_flow(area, LV_FLEX_FLOW_ROW);
+        lv_obj_set_size(area, row_w, area_h);
+        lv_obj_t *grid = deck_box(area);
+        lv_obj_set_size(grid, grid_w, grid_h);
+        lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+        lv_obj_set_style_pad_column(grid, TILE_GAP, 0);
+        lv_obj_set_style_pad_row(grid, TILE_GAP, 0);
+        int32_t tile_w = (grid_w - (s_cols - 1) * TILE_GAP) / s_cols;
+        int32_t tile_h = (grid_h - (rows - 1) * TILE_GAP) / rows;
+        for (int i = 0; i < n; i++) {
+            s_tiles[i] = build_tile(grid, i, tile_w, tile_h);
+        }
     }
     if (group) {
         bool offline[MAX_TILES];
@@ -413,7 +445,7 @@ void deck_launcher_create(lv_obj_t *parent, deck_group_t *group)
 
     s_stats = deck_label(bar, g_font.mono_m, g_pal.text, "");
     lv_label_set_long_mode(s_stats, LV_LABEL_LONG_MODE_CLIP);
-    lv_obj_set_width(s_stats, 1228 - 28 - STATS_X);
+    lv_obj_set_width(s_stats, lv_display_get_horizontal_resolution(NULL) - 52 - STATS_X);
     lv_obj_align(s_stats, LV_ALIGN_LEFT_MID, STATS_X, 0);
     s_stats_start   = lv_tick_get();
     s_stats_settled = group != NULL; /* the decode plays on the home screen only */
