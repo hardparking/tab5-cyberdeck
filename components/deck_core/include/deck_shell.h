@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define DECK_VERSION "1.5.1-beta.1"
+#define DECK_VERSION "1.5.1-beta.2"
 
 #define DECK_STATUSBAR_H 56
 
