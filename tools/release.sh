@@ -100,7 +100,7 @@ if [[ -n "$local_only" ]]; then
     exit 0
 fi
 
-git push -q "$remote" "$(git branch --show-current)"
+git push -q "$remote" HEAD:main
 git tag -a "v$ver" -m "v$ver"
 git push -q "$remote" "v$ver"
 gh release create "v$ver" "$out"/*.bin "$out"/*.elf --repo "$repo" --title "${title:-v$ver}" --notes-file "$notes" ${pre:+--prerelease}
