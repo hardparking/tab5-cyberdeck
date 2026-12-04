@@ -45,13 +45,7 @@ target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
 target_link_libraries(lvgl PUBLIC SDL2::SDL2 m) # libm: implicit on macOS, explicit on Linux
 target_compile_options(lvgl PRIVATE -w)
 
-# The portable RF Sentinel core and its unit tests, from the rf-sentinel submodule.
-if(NOT EXISTS "${ROOT}/external/rf-sentinel/sentinel_core/CMakeLists.txt")
-    message(FATAL_ERROR "external/rf-sentinel is empty: run git submodule update --init")
-endif()
 enable_testing()
-set(SENTINEL_CORE_TESTS ON)
-add_subdirectory(${ROOT}/external/rf-sentinel/sentinel_core sentinel_core)
 
 file(GLOB APP_SRCS "${ROOT}/apps/*/*.c")
 list(FILTER APP_SRCS EXCLUDE REGEX "term_link_ssh\\.c$")   # device link; the sim uses term_link_pty.c
@@ -68,9 +62,6 @@ add_executable(deck_sim
     hal_sim.c
     net_sim.c
     ${ROOT}/components/deck_net/net_tools.c
-    sentinel_sim.c
-    ${ROOT}/components/deck_sentinel/sentinel_store.c
-    ${ROOT}/components/deck_sentinel/sentinel_drivelog.c
     ota_sim.c
     term_link_pty.c
     term_chat_sim.c
@@ -99,7 +90,6 @@ add_executable(deck_sim
     ${ROOT}/components/deck_core/deck_stub.c
     ${ROOT}/components/deck_core/deck_modal.c
     ${ROOT}/components/deck_core/deck_notice.c
-    ${ROOT}/components/deck_core/deck_wireless.c
     ${ROOT}/components/deck_core/deck_notice_rules.c
     ${ROOT}/components/deck_md/deck_md.c
     ${ROOT}/components/deck_sync/deck_sync.c
@@ -116,8 +106,6 @@ target_include_directories(deck_sim PRIVATE
     ${ROOT}/components/deck_core/include
     ${ROOT}/components/deck_md/include
     ${ROOT}/components/deck_net/include
-    ${ROOT}/components/deck_sentinel/include
-    ${ROOT}/components/deck_sentinel
     ${ROOT}/components/deck_ota/include
     ${ROOT}/components/deck_term/include
     ${ROOT}/components/deck_term
@@ -134,7 +122,7 @@ target_compile_definitions(deck_sim PRIVATE
     DECK_ASSET_DIR="${ROOT}/assets/fonts"
     DECK_SIM_SDCARD="${CMAKE_CURRENT_SOURCE_DIR}/sdcard")
 target_compile_options(deck_sim PRIVATE -Wall -Wextra -Wno-unused-parameter)
-target_link_libraries(deck_sim PRIVATE lvgl cjson vterm sentinel_core pthread m)
+target_link_libraries(deck_sim PRIVATE lvgl cjson vterm pthread m)
 if(NOT APPLE)
     target_link_libraries(deck_sim PRIVATE util) # forkpty (macOS has it in libc)
 endif()
@@ -163,32 +151,17 @@ target_compile_options(apps_test PRIVATE -Wall -Wextra)
 target_link_libraries(apps_test PRIVATE lvgl m)
 add_test(NAME app_model COMMAND apps_test)
 
-add_executable(store_test store_test.c ${ROOT}/components/deck_sentinel/sentinel_store.c)
-target_include_directories(store_test PRIVATE ${ROOT}/components/deck_sentinel/include ${ROOT}/components/deck_hal/include)
-target_compile_options(store_test PRIVATE -Wall -Wextra)
-target_link_libraries(store_test PRIVATE sentinel_core)
-add_test(NAME sentinel_store COMMAND store_test)
-
-add_executable(drivelog_test drivelog_test.c ${ROOT}/components/deck_sentinel/sentinel_drivelog.c)
-target_include_directories(drivelog_test PRIVATE ${ROOT}/components/deck_sentinel ${ROOT}/components/deck_sentinel/include ${ROOT}/components/deck_hal/include)
-target_compile_options(drivelog_test PRIVATE -Wall -Wextra)
-target_link_libraries(drivelog_test PRIVATE sentinel_core)
-add_test(NAME sentinel_drivelog COMMAND drivelog_test)
-
 add_executable(weather_test weather_test.c ${ROOT}/apps/app_weather/weather_data.c)
 target_include_directories(weather_test PRIVATE ${ROOT}/apps/app_weather ${ROOT}/components/deck_ui/include)
 target_compile_definitions(weather_test PRIVATE FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 target_link_libraries(weather_test PRIVATE cjson m)
 add_test(NAME weather_data COMMAND weather_test)
 
-# What each WIRELESS TOOLS choice registers and puts on the home grid, from
-# the real sim/main.c (main/main.c mirrors it line for line).
-add_test(NAME sim_list_net COMMAND deck_sim --headless --no-boot --list --set wireless=0)
+# What main.c registers and puts on the home grid, from the real sim/main.c
+# (main/main.c mirrors it line for line).
+add_test(NAME sim_list_net COMMAND deck_sim --headless --no-boot --list)
 set_tests_properties(sim_list_net PROPERTIES PASS_REGULAR_EXPRESSION
     "apps: term notes calc weather player files net sys\nhome: TERMINAL NOTES SETTINGS CALC FILES APPS\ngroup: WEATHER PLAYER \"NET TOOLS\"\n")
-add_test(NAME sim_list_sentinel COMMAND deck_sim --headless --no-boot --list --set wireless=1)
-set_tests_properties(sim_list_sentinel PROPERTIES PASS_REGULAR_EXPRESSION
-    "apps: term notes calc weather player files sentinel sys\nhome: TERMINAL NOTES SETTINGS APPS FILES SENTINEL\ngroup: CALC WEATHER PLAYER\n")
 add_test(NAME sim_list_net_off COMMAND deck_sim --headless --no-boot --list --set app_net=0)
 set_tests_properties(sim_list_net_off PROPERTIES PASS_REGULAR_EXPRESSION
     "apps: term notes calc weather player files net sys\nhome: TERMINAL NOTES SETTINGS CALC FILES APPS\ngroup: WEATHER PLAYER \"NET TOOLS\" \\(off\\)\n")

@@ -197,6 +197,25 @@ Spec: `docs/superpowers/specs/2026-11-23-sentinel-ship-phase-design.md`.
 - [x] Checkpoint on the Tab5 (2026-11-23): v1.5.0-beta.2 installed over the air from v1.5.0-beta.1 and, in Brian's words, looks good. Not confirmed one by one: NET TOOLS with the bus dead, the switch and restart both ways, SENTINEL with the board (HELLO, the alert line, a capture's name, a drive through an unplug, an alert waking the screen with SENTINEL open)
 - Left as it is, on purpose: the slashed zero (Orbitron has no alternate), a day picker in LOG, touch selection inside charts, SCAN's channel chart without the board
 
+## v1.6.0: remove SENTINEL (2026-12-03)
+
+The ESP32-as-offensive-security angle (HONEYPOT, DEAUTH TEST, the whole radio-board
+suite) has run its course. NET TOOLS, the part of it that was never board-dependent,
+stays; the rest goes.
+
+- [x] `apps/app_net/` is a new, standalone app: NETWORKS (the deck's own Wi-Fi scan,
+  unconditionally now), PING, DNS, TRACEROUTE, PORT CHECK, WHOIS, LAN DEVICES, SPEED
+  TEST, on its own trimmed screen framework (`net_frame.c` / `net_ui.h`) with no
+  mode, alert line or board-status plumbing
+- [x] Removed: `apps/app_sentinel/`, `components/deck_sentinel/` (the board's
+  Tab5-side HAL), the `external/rf-sentinel` submodule and its sim stand-ins, the
+  WIRELESS TOOLS setting (`deck_wireless.c/h`, the SETTINGS > APPLICATIONS row)
+- [x] The home screen is always the v1.5.0-beta.1 six tiles; CALC is a fixed tile
+  again, not one of the optional apps
+- [x] Checkpoint: firmware and simulator both build clean; all seven sim ctest
+  cases pass; verified in the simulator (NET TOOLS's eight tiles, NETWORKS, WHOIS)
+  and on the Tab5 (flashed and booted)
+
 ## Next: Startup sound
 
 - A short boot chime through the speaker (or headphones) while the POST runs, stored as a small embedded clip and played by the audio driver

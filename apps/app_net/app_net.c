@@ -4,6 +4,7 @@
  * screen on a small shared frame (net_frame.c). Nothing here touches any
  * radio board; there is none.
  */
+#include "app_net.h"
 #include "deck_icons.h"
 #include "net_ui.h"
 

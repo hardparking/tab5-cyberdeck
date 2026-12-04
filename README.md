@@ -14,19 +14,15 @@ weather, a music player and a file manager with a LAN portal.
 ## Status: v1.5.0
 
 Seven modules: TERMINAL (SSH and Ollama chat), NOTES (markdown), CALC, WEATHER, PLAYER
-(music), FILES (file manager and LAN portal) and SYSTEM. It updates itself over
+(music), FILES (file manager and LAN portal) and SETTINGS. It updates itself over
 Wi-Fi with signed builds and tells you when a new one is out.
 
-**v1.5: app toggles and a cleaner home.** The home screen is a live
+**App toggles and a cleaner home.** The home screen is a live
 panel plus six fixed tiles: TERMINAL, NOTES, SETTINGS, CALC, FILES and APPS.
 Tiles carry only an icon, a name and their `Alt+letter`. The panel shows live
 sections from apps that have one (WEATHER today; tap a section to open the
 app). APPS holds the optional apps (WEATHER, PLAYER, NET TOOLS), each in a
-fixed slot. SETTINGS > APPLICATIONS > WIRELESS TOOLS picks NET TOOLS (the
-default: the deck's own Wi-Fi as a toolkit) or SENTINEL (the radio board
-suite below, with those tools inside it); the choice takes effect at the
-next restart, and with SENTINEL the sixth tile is SENTINEL and CALC moves
-under APPS. SETTINGS (formerly SYSTEM) has an **APPLICATIONS** tab
+fixed slot. SETTINGS has an **APPLICATIONS** tab
 with a switch per optional app: a switched-off app is greyed in APPS, does no
 background work and ignores its shortcut; tapping its tile opens the switch.
 The first greyed tile carries a quiet "enable in settings" hint. The live panel
@@ -40,183 +36,39 @@ NEON (each home tile in its own color).
 |---|---|---|
 | ![Home](docs/screenshots/home.png) | ![Apps](docs/screenshots/apps.png) | ![Applications](docs/screenshots/applications.png) |
 
-**v1.5: SENTINEL**, what is on the air and the network around you, as one
-module on the home screen when WIRELESS TOOLS says so. It took over from two
-earlier apps (RF WATCH, the tools of the RF Sentinel carrier board, and NET
-TOOLS, the deck's own Wi-Fi as a toolkit) and makes no distinction between
-them: screens are grouped by what they are for, not by which radio answers.
-Without the board, NET TOOLS is the same frame with the NETWORK screens and
-the Wi-Fi scan, and nothing on the rear bus is touched.
+**NET TOOLS** puts the deck's own Wi-Fi to work: networks, hosts, devices,
+speed. It opens on a page of eight tiles, each a button that also shows its
+screen's headline, so the page is the menu and the overview at once. (Each
+tile has its icon, large and faint, behind its text, and a line from a film
+at its foot, for fun.)
 
-The carrier board sits on the rear M5-Bus: a Stamp C5 with a 433 MHz radio
-(CC1101), a 2.4 GHz radio (nRF24L01+) and a GPS receiver. It does all the
-listening. Switch it on in SENTINEL > BOARD > RADIO BOARD; while it is on
-it watches all the time, whatever is on screen. The NETWORK screens use the
-deck's own Wi-Fi and work without it.
-
-**One purpose per screen.** SENTINEL opens on a page of eight tiles. Each
-tile is a button that also shows its area's headline, so the page is the
-menu and the overview at once. (Each tile has its icon, large and faint,
-behind its text, and a line from a film at its foot, for fun.) Under the tiles are 25 screens that each
-answer one question:
-
-| Area | Screens |
+| Screen | What it does |
 |---|---|
-| WI-FI | NETWORKS (open one for its details), CHANNELS, BEST CHANNEL, DRONES, CAPTURE |
-| BLUETOOTH | DEVICES (open one), TRACKERS, CAPTURE |
-| SPECTRUM | 433 MHZ, TRANSMITTERS, 2.4 GHZ, SITE SURVEY, JAM WATCH |
-| NETWORK | PING, DNS, TRACEROUTE, PORT CHECK, WHOIS, LAN DEVICES (open one), SPEED TEST |
-| WARDRIVE | one screen |
-| LOG | one screen |
-| BOARD | RADIO BOARD, GPS, DIAGNOSTICS, SELF TEST |
-| OFFENSIVE | HONEYPOT, DEAUTH TEST |
+| NETWORKS | Every access point in range, from the deck's own Wi-Fi scan; `!` marks weak security and `!!` a protected name that is also open nearby (a possible impostor); open one for its details, and mark it as yours |
+| PING | Does a host answer, and how fast |
+| DNS | What address a name has |
+| TRACEROUTE | The path packets take to a host |
+| PORT CHECK | Whether a port is open on a host |
+| WHOIS | A domain, an IP address or an AS number, looked up through the IANA referral to the registry that owns it |
+| LAN DEVICES | A ping sweep of your subnet plus an mDNS browse, with vendors from the MAC prefix; open one for its details |
+| SPEED TEST | Download, upload and connect latency against speed.cloudflare.com |
 
-Every screen has the same four things, top to bottom: where you are and why
-(`SENTINEL > WI-FI > NETWORKS` and a sentence), the one thing the screen is
-for, a bar of buttons, and the alert line along the bottom edge, drawn like
-the info bar on the home screen. A button shows its key and
-what it does (`S  START A SURVEY`); pressing the key and tapping the button
-are the same. Only buttons, tiles and list rows look like something to
-press. Nothing is smaller than 20 px, and explanations are behind HELP.
-BACK (Esc, Del, or the button with the arrow head) goes up one level. The
-HOME button in the top left of the status bar always goes to the DECK//OS
-home screen, in SENTINEL and in every other app.
+Every screen has the same three things, top to bottom: where you are and why
+(`NET TOOLS > NETWORKS` and a sentence), the one thing the screen is for, and
+a bar of buttons. A button shows its key and what it does (`R  SCAN AGAIN`);
+pressing the key and tapping the button are the same. Only buttons, tiles and
+list rows look like something to press. BACK (Esc, Del, or the button with
+the arrow head) goes up one level. The HOME button in the top left of the
+status bar always goes to the DECK//OS home screen, in NET TOOLS and in every
+other app.
 
-**Warnings land wherever you are.** The alert line is on every SENTINEL
-screen. Quiet, its tag says SENTINEL and the line says ALL CLEAR. Otherwise
-the tag says WARNING or ALERT and the line shows the latest one and its age,
-and `L` or a tap opens the LOG. There are three levels, each with a
-mark as well as a colour:
-
-- a note is written to the log and nothing else (a tracker first heard, a
-  433 MHz channel coming up, a GPS fix);
-- `!` a warning is something to look at (a tracker that has stayed with you
-  while you moved, an open copy of a protected network name, a drone, a
-  surveillance device);
-- `!!` an alert is something happening now (likely jamming, a
-  deauthentication flood, a saturated band). It is red and stays on the
-  line while it lasts.
-
-In any other app, warnings and alerts add to a count in the status bar and
-drop a banner for a few seconds; tapping either opens SENTINEL at the LOG,
-and reading the LOG is what clears the count. Nothing makes a sound.
-
-**DEFENSIVE and OFFENSIVE.** SENTINEL always opens in DEFENSIVE: it
-listens, and nothing in it can transmit. OFFENSIVE is an area, not a
-setting: entering it asks first (CANCEL has the focus, and Enter is ignored
-for the first second), takes the board's arm lease, and puts a red
-OFFENSIVE flag in the status bar. Leaving the area, leaving SENTINEL, the
-screen sleeping or the board being switched off ends it, and the screen
-says so when you come back. The board checks the lease itself before it
-transmits anything. Two things live in that area, and both are aimed at
-one thing you choose: the HONEYPOT, an open access point with a name you
-give it and nothing behind it, to see which of your devices would follow an
-impostor; and the DEAUTH TEST, a short counted burst at one client of one
-network, to see your own detector fire on something real.
-
-Use them only on names, networks and in places that are yours to test, or
-whose owner knows and has agreed. No proof of that is asked for, because a
-tester with permission rarely has the key; instead the test states what it
-is about to do, to whom, and asks you to confirm it, every single run.
-SENTINEL detects jamming; it never does it.
-
-What the screens do:
-
-- **WI-FI.** With the board on, these listen with it: it hops all 38
-  channels on 2.4 and 5 GHz and sends nothing. NETWORKS lists every access
-  point; `!` marks weak security and `!!` a protected name that is also
-  open nearby (a possible impostor). CHANNELS is a chart of every channel
-  now and lately, red where deauthentication frames were heard. BEST
-  CHANNEL answers which of 1, 6 and 11 a network of your own should use,
-  from the networks on each and the energy the 2.4 GHz radio measures.
-  DRONES lists aircraft broadcasting Remote ID. CAPTURE records frames to a
-  pcap file. Without the board, NETWORKS falls back to the deck's own
-  Wi-Fi scan.
-- **BLUETOOTH.** Every Bluetooth LE device in earshot, with trackers
-  (AirTag, Tile, SmartTag and the like) and surveillance devices labelled.
-  Devices to look at come first and the order settles every five seconds,
-  so rows do not jump under your thumb. Opening a device says how long it
-  has been with you and how far you moved in that time, and lets you mark
-  one as yours.
-- **SPECTRUM.** 433 MHZ and 2.4 GHZ draw each band now and over the last
-  minutes, with a cursor you move by key or by touch. TRANSMITTERS parks
-  the 433 MHz radio on one frequency and times what transmits there,
-  grouping repeats into transmitters with a period ("every 43 s"): shapes,
-  not contents. SITE SURVEY measures both bands for a minute and writes
-  `sentinel/site-<time>-<name>.csv`; it asks what to call the place, and
-  finishes by itself if you leave the screen. JAM WATCH says whether a
-  whole band has changed together and whether Bluetooth or the GPS went
-  down with it, and is where the board is told to learn the place again
-  (it asks first, and warns if a band is abnormal at that moment).
-- **NETWORK.** PING, DNS, TRACEROUTE and PORT CHECK each take a host and
-  give the answer in a few big words with the detail under it. WHOIS takes a
-  domain, an IP address or an AS number and shows the cleaned-up answer from
-  whois.iana.org, followed to the registry that owns it. LAN DEVICES
-  sweeps the network you joined and listens for names. SPEED TEST measures
-  download, upload and the delay to connect.
-- **WARDRIVE.** Records the access points and Bluetooth devices heard,
-  each with the GPS position, in the format wigle.net reads, plus a second
-  file of both radio bands along the way. Listening only. One row per
-  device per place, and another after 25 m; networks that opt out of
-  mapping and Bluetooth addresses that rotate are never written. Ending a
-  drive, or leaving the screen while one runs, asks first.
-- **LOG.** Today's warnings, newest first, read back from the daily CSV in
-  `sentinel/` on storage; SHOW EVERYTHING adds the notes.
-- **BOARD.** Whether the board is on, linked and whole, with its power
-  switch; the GPS fix and position; the link's counters for when it
-  misbehaves; and a SELF TEST that asks each radio to read its own
-  registers back and checks that its receiver hears something. The self
-  test transmits nothing, which is why it is here and not in OFFENSIVE.
-- **OFFENSIVE.** The HONEYPOT, and the DEAUTH TEST: three pages, one
-  choice each. Pick the network, then pick one of its clients (the board
-  parks on its channel and lists the addresses it hears; a client that
-  says nothing is not heard), then read what is about to happen and
-  confirm it. The run is eight frames over about a sixth of a second,
-  addressed from the access point to that one client and to nothing else,
-  and it is written to the log with its target. There is no continuous
-  mode and no broadcast: the rules refuse the broadcast address, any group
-  address and the access point itself, on the deck and again on the board.
-  It is built to be seen rather than to disconnect, so only the half of
-  the usual pair that a detector reads is sent.
-
-| SENTINEL | An alert in progress |
-|---|---|
-| ![SENTINEL home](docs/screenshots/sentinel_home.png) | ![An alert on the home page](docs/screenshots/sentinel_alert.png) |
-
-| A menu | A list | One row opened |
-|---|---|---|
-| ![WI-FI menu](docs/screenshots/sentinel_menu.png) | ![Networks](docs/screenshots/sentinel_networks.png) | ![One network](docs/screenshots/sentinel_network.png) |
-
-| CHANNELS | DEVICES | 433 MHZ |
-|---|---|---|
-| ![Wi-Fi channels](docs/screenshots/sentinel_channels.png) | ![Bluetooth devices](docs/screenshots/sentinel_devices.png) | ![433 MHz](docs/screenshots/sentinel_433.png) |
-
-| SITE SURVEY | JAM WATCH | WARDRIVE |
-|---|---|---|
-| ![Site survey](docs/screenshots/sentinel_survey.png) | ![Jam watch](docs/screenshots/sentinel_jam.png) | ![Wardrive](docs/screenshots/sentinel_wardrive.png) |
-
-| SELF TEST | DEAUTH TEST: the clients | DEAUTH TEST: every run asks | DEAUTH TEST: done, and seen |
-|---|---|---|---|
-| ![Self test](docs/screenshots/sentinel_selftest.png) | ![Choosing a client](docs/screenshots/sentinel_deauth_clients.png) | ![The permission question](docs/screenshots/sentinel_deauth_ask.png) | ![The run, and the detector firing](docs/screenshots/sentinel_deauth_done.png) |
-
-| LOG | PING | Entering OFFENSIVE | HONEYPOT |
-|---|---|---|---|
-| ![Log](docs/screenshots/sentinel_log.png) | ![Ping](docs/screenshots/sentinel_ping.png) | ![The question before OFFENSIVE](docs/screenshots/sentinel_ask.png) | ![Honeypot on air](docs/screenshots/sentinel_honeypot.png) |
-
-The protocol, the state record, the link state machine and the log formats
-are `sentinel_core`, a portable library in the rf-sentinel repo that the C5
-firmware and the other hosts build too. It comes in as a git submodule at
-`external/rf-sentinel` (`git submodule update --init` after cloning).
-`components/deck_sentinel` is only the Tab5's side: power, pins, the UART
-and the SD files. The simulator has a pretend board (`sim/sentinel_sim.c`)
-and the core's tests run with `tools/check.sh`.
 ICMP for PING and TRACEROUTE runs on a raw socket on the deck and an unprivileged
 ICMP socket in the simulator, so the simulator exercises the same code.
 
 **v1.3:** the home screen is five tiles instead of one per module.
 TOOLS (TERMINAL, CALC, SYSTEM) and FILES & MEDIA (FILES, PLAYER) are groups:
 the tile lists what is inside and opens a screen of the same tiles. The network
-tools arrived in v1.4 (now part of SENTINEL, above). NOTES stays a tile of its own, and WEATHER is a
+tools arrived in v1.4. NOTES stays a tile of its own, and WEATHER is a
 widget: current temperature, conditions, location and today's range right on
 the home screen, tap for the full forecast. (v1.5 replaces the groups with
 the fixed home and APPS above.)
@@ -387,8 +239,8 @@ See [ROADMAP.md](ROADMAP.md) for v0.2 onward.
 |---|---|
 | `Alt+1..6` | Open home tile 01..06 |
 | `Alt+A` | Open APPS |
-| `Alt+T` `N` `S` `F` `X` | Jump to TERMINAL, NOTES, SETTINGS, FILES or SENTINEL from anywhere |
-| `Alt+C` `W` `M` | Jump to CALC, WEATHER or PLAYER (music), while switched on |
+| `Alt+T` `N` `S` `F` | Jump to TERMINAL, NOTES, SETTINGS or FILES from anywhere |
+| `Alt+C` `W` `M` `R` | Jump to CALC, WEATHER, PLAYER (music) or NET TOOLS, while switched on |
 | `Alt+Esc` | Return to the deck from anywhere (reserved for when SSH owns `Esc`) |
 | `Alt+0`, tap the clock, or SETTINGS > SAVER > SLEEP | Sleep the screen (backlight and keyboard light off); any key or touch wakes it |
 | (idle) | After SETTINGS > SAVER minutes (default 5) a drifting clock takes over, dimmed; 10 minutes later the screen sleeps. Any key or touch wakes it |

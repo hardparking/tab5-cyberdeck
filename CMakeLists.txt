@@ -2,11 +2,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 # Apps live in their own folder so each one is an isolated component.
-# sentinel_core is the portable RF Sentinel library, from the rf-sentinel
-# submodule (git submodule update --init). The submodule sits outside
-# components/ because its root is an ESP-IDF project of its own.
-set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/apps"
-                         "${CMAKE_CURRENT_LIST_DIR}/external/rf-sentinel/sentinel_core")
+set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/apps")
 
 # Stored in the image header; OTA compares against GitHub release tags.
 # Keep in step with DECK_VERSION in components/deck_core/include/deck_shell.h.

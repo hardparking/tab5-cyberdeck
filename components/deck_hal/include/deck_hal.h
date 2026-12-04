@@ -67,8 +67,7 @@ bool hal_headphones(void);
 void *hal_tab5_sys_i2c(void);
 
 /* The 5 V rail on the rear M5-Bus (pin 28) and the Grove port, switched by
- * the IO expander. The board driver leaves it on at boot; deck_sentinel
- * turns it on and off with the RF Sentinel board. */
+ * the IO expander. The board driver leaves it on at boot. */
 void hal_ext5v(bool on);
 
 /* Restart the deck (a setting that only applies at boot). Never returns. */
