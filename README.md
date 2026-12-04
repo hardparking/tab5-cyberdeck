@@ -402,7 +402,7 @@ Everything is also reachable by touch: tiles, panel sections, the HOME button in
 
 ## Install from the browser
 
-[**hey-its-brian.github.io/tab5-cyberdeck**](https://hey-its-brian.github.io/tab5-cyberdeck/): plug the
+[**hardparking.github.io/tab5-cyberdeck**](https://hardparking.github.io/tab5-cyberdeck/): plug the
 Tab5 in over USB-C, click INSTALL in Chrome or Edge. After that, updates come
 over Wi-Fi (SETTINGS > UPDATE).
 

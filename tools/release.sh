@@ -26,6 +26,7 @@
 # release would let any image be installed over the air on decks running it.
 set -euo pipefail
 
+repo="hardparking/tab5-cyberdeck" # must match components/deck_ota/ota.c's REPO
 ver="${1:?usage: $0 X.Y.Z notes.md}"
 notes="${2:?usage: $0 X.Y.Z notes.md}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -55,6 +56,8 @@ fi
 [[ -f "$key" ]] || { echo "no signing key at $key (set DECK_SIGNING_KEY)"; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "working tree not clean"; exit 1; }
 [[ -f "$notes" ]] || { echo "no notes file: $notes"; exit 1; }
+remote="$(git remote -v | awk -v r="$repo" '$2 ~ r && $3 == "(push)" {print $1; exit}')"
+[[ -n "$local_only" || -n "$remote" ]] || { echo "no git remote pushes to $repo"; exit 1; }
 
 # shellcheck disable=SC1091
 . "${IDF_PATH:-$HOME/esp/esp-idf-v5.5}/export.sh" >/dev/null 2>&1
@@ -97,8 +100,8 @@ if [[ -n "$local_only" ]]; then
     exit 0
 fi
 
-git push -q origin "$(git branch --show-current)"
+git push -q "$remote" "$(git branch --show-current)"
 git tag -a "v$ver" -m "v$ver"
-git push -q origin "v$ver"
-gh release create "v$ver" "$out"/*.bin "$out"/*.elf --title "${title:-v$ver}" --notes-file "$notes" ${pre:+--prerelease}
+git push -q "$remote" "v$ver"
+gh release create "v$ver" "$out"/*.bin "$out"/*.elf --repo "$repo" --title "${title:-v$ver}" --notes-file "$notes" ${pre:+--prerelease}
 echo "released v$ver"
