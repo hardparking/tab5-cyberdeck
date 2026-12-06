@@ -14,6 +14,9 @@
 | Orbitron | [Google Fonts](https://github.com/google/fonts/tree/main/ofl/orbitron) | SIL OFL 1.1 | `assets/fonts/OFL-Orbitron.txt` |
 | Share Tech Mono | [Google Fonts](https://github.com/google/fonts/tree/main/ofl/sharetechmono) | SIL OFL 1.1 | `assets/fonts/OFL-ShareTechMono.txt` |
 | Material Design Icons (subset) | [Templarian/MaterialDesign](https://github.com/Templarian/MaterialDesign) | Pictogrammers Free License (icons Apache 2.0) | `assets/fonts/MDI_LICENSE`; subset built by `tools/subset_icons.sh` |
+| `apps/app_mesh` | ported from the user's own prior project [hardparking/Tab5-Meshtastic](https://github.com/hardparking/Tab5-Meshtastic) | GPL-3.0 | The optional MESH app (Meshtastic BLE client): `mesh/`, `state/`, `ble/` layers and the backend glue adapted into DECK//OS's app/deck_hal conventions. |
+| `components/meshtastic_protos/nanopb` | [nanopb](https://github.com/nanopb/nanopb) 0.4.9.1, via Tab5-Meshtastic | zlib | Vendored nanopb runtime (pb_encode/pb_decode/pb_common), unmodified. |
+| `components/meshtastic_protos/proto` | generated with nanopb from [meshtastic/protobufs](https://github.com/meshtastic/protobufs), via Tab5-Meshtastic | GPL-3.0 | Generated Meshtastic protobuf C code (`meshtastic/*.pb.{c,h}`), unmodified. |
 
 Keyboard protocol reference: [Tab5 Keyboard docs](https://docs.m5stack.com/en/tab5/Tab5_Keyboard)
 and [M5Tab5-Keyboard-Internal-FW](https://github.com/m5stack/M5Tab5-Keyboard-Internal-FW).

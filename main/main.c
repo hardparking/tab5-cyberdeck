@@ -18,6 +18,7 @@
 #include "deck_audio.h"
 #include "app_files.h"
 #include "app_net.h"
+#include "app_mesh.h"
 #include "app_sys.h"
 #include "app_term.h"
 #include "app_weather.h"
@@ -58,6 +59,9 @@ void app_main(void)
     deck_app_register(app_player());
     deck_app_register(app_files());
     deck_app_register(app_net());
+    /* MESH is hardware-only (needs the real BLE/C6 stack), so it is
+     * deliberately absent from sim/main.c. */
+    deck_app_register(app_mesh());
     deck_app_register(app_sys());
     deck_app_boot(); /* background work of enabled optional apps (PLAYER's task) */
     deck_sync_set_backend(&g_sync_livesync); /* vault sync for NOTES */
