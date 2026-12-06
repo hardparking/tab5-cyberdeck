@@ -134,8 +134,12 @@ void app_state_add_message(uint32_t from, const char* text, bool is_self, int64_
 uint32_t app_state_msg_total(void);
 
 /* Copy up to `max` of the most recent messages into out[] (oldest first).
- * Returns the count copied. */
-uint32_t app_state_copy_messages(msg_rec_t* out, uint32_t max);
+ * Returns the count copied. If total_out is non-NULL, it receives msg_total
+ * as read under the same lock as the copy -- the caller must use THIS value
+ * (not a separate app_state_msg_total() call before/after) to track how much
+ * it has seen, or a message appended between the two calls causes one to be
+ * skipped or redrawn. */
+uint32_t app_state_copy_messages(msg_rec_t* out, uint32_t max, uint32_t* total_out);
 
 /* ---- discovery scan results (PRD §6.1 FR-1.2) ---- */
 #define APP_MAX_SCAN 24
