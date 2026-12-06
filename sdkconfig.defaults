@@ -133,3 +133,33 @@ CONFIG_WIFI_RMT_RX_BA_WIN=6
 # the driver asserts. Shorter queues cap the peak.
 CONFIG_ESP_HOSTED_SDIO_TX_Q_SIZE=8
 CONFIG_ESP_HOSTED_SDIO_RX_Q_SIZE=8
+
+# ---- Bluetooth: NimBLE on the P4, controller on the C6 (ESP-Hosted VHCI) ----
+# Used only by the optional MESH app (Meshtastic client). Same block as the
+# hardware-validated Tab5-Meshtastic build.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_CONTROLLER_DISABLED=y
+CONFIG_BT_NIMBLE_TRANSPORT_UART=n
+CONFIG_BT_NIMBLE_CRYPTO_STACK_MBEDTLS=y
+CONFIG_ESP_HOSTED_ENABLE_BT_NIMBLE=y
+CONFIG_ESP_HOSTED_NIMBLE_HCI_VHCI=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+# CONFIG_BT_NIMBLE_ROLE_PERIPHERAL is not set
+# CONFIG_BT_NIMBLE_ROLE_BROADCASTER is not set
+CONFIG_BT_NIMBLE_SECURITY_ENABLE=y
+CONFIG_BT_NIMBLE_SM_LEGACY=y
+CONFIG_BT_NIMBLE_SM_SC=y
+# Without this, every reboot starts a brand-new pairing ceremony even for a
+# radio we've already paired with -- and since the radio generates a fresh
+# passkey per ceremony (not a fixed PIN), the one we remembered in settings.cpp
+# is correct exactly once, then stale forever. Persisting the bond means a
+# reconnect re-encrypts with the stored key instead (no PASSKEY_ACTION at all).
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+# NimBLE's pools in PSRAM: internal RAM is reserved for SDIO/TLS DMA.
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+# FromRadio is nanopb-decoded on the host task's stack.
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=6144
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
