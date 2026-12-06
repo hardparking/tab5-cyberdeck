@@ -182,7 +182,7 @@ uint32_t app_state_msg_total(void)
     return t;
 }
 
-uint32_t app_state_copy_messages(msg_rec_t* out, uint32_t max)
+uint32_t app_state_copy_messages(msg_rec_t* out, uint32_t max, uint32_t* total_out)
 {
     lock();
     uint32_t have = g.msg_total < APP_MAX_MSGS ? g.msg_total : APP_MAX_MSGS;
@@ -191,6 +191,7 @@ uint32_t app_state_copy_messages(msg_rec_t* out, uint32_t max)
     uint32_t first = g.msg_total - n;   /* monotonic index of first to copy */
     for (uint32_t i = 0; i < n; i++)
         out[i] = g.msgs[(first + i) % APP_MAX_MSGS];
+    if (total_out) *total_out = g.msg_total;
     unlock();
     return n;
 }

@@ -111,6 +111,17 @@ static uint32_t s_wc_id      = 0x2a;   /* incrementing want_config id          *
 static bool     s_pin_failed = false;  /* a prior PIN was rejected → prompt again (persists across reconnect) */
 static bool     s_awaiting_pin = false; /* CONN_ENTER_PIN is up; stall watchdog must not fire on user think-time */
 
+/* False until ble_transport_start() finishes configuring the host -- every
+ * onboarding command below must no-op before that, or it touches NimBLE
+ * APIs while npl_funcs is still NULL (nimble_port_init() not yet run from
+ * the caller's side, or not yet reached this point), which crashes. */
+static bool s_transport_up = false;
+/* True unless ble_transport_suspend() is the most recent word on the
+ * matter: on_sync() and the CONNECT-failure path auto-reconnect/rescan on
+ * their own, and must not do so while the app has been told to stand down
+ * (e.g. a host reset arrives after on_disable). */
+static bool s_reconnect_wanted = true;
+
 /* diagnostics published to app_state */
 static diag_t   s_d;
 
@@ -572,8 +583,18 @@ static int gap_event(struct ble_gap_event* event, void* arg)
 
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status != 0) {
-            ESP_LOGE(TAG, "connect failed status=%d; rescanning", event->connect.status);
-            start_scan();
+            /* Only rescan if we still actually want this connection -- a
+             * cancel/suspend/switch-target that arrived while this connect
+             * was already in flight (conn_handle isn't assigned until
+             * success, so those calls couldn't abort it directly) must not
+             * be overridden by an automatic retry here. */
+            if (s_mode == MODE_CONNECT) {
+                ESP_LOGE(TAG, "connect failed status=%d; rescanning", event->connect.status);
+                start_scan();
+            } else {
+                ESP_LOGW(TAG, "connect failed status=%d; not retrying (mode=%d)",
+                         event->connect.status, (int)s_mode);
+            }
             return 0;
         }
         s_conn.conn_handle = event->connect.conn_handle;
@@ -695,6 +716,10 @@ static void on_sync(void)
 {
     if (ble_hs_util_ensure_addr(0) != 0) { ESP_LOGE(TAG, "no BLE addr"); return; }
     ESP_LOGI(TAG, "BLE host synced; MTU pref=%d", ble_att_preferred_mtu());
+    /* A host reset (on_reset) re-syncs on its own; if the app was suspended
+     * in the meantime, that must not resurrect scanning/connecting behind
+     * its back. */
+    if (!s_reconnect_wanted) return;
     if (s_target.have) {        /* saved device → auto-connect (FR-1.6) */
         s_mode = MODE_CONNECT;
         start_scan();
@@ -715,8 +740,11 @@ static void host_task(void*)
 
 /* ===================== onboarding commands ==================== */
 
+bool ble_transport_is_up(void) { return s_transport_up; }
+
 void ble_transport_scan(void)
 {
+    if (!s_transport_up) return;
     s_mode = MODE_DISCOVERY;
     app_state_clear_scan();
     ble_gap_disc_cancel();   /* stop any prior scan */
@@ -731,8 +759,27 @@ void ble_transport_scan(void)
     ESP_LOGI(TAG, "discovery scan rc=%d", rc);
 }
 
+/* Leaving Discovery without picking a device: stop the open-ended scan and
+ * go back to seeking the saved target (if any) instead of leaving the radio
+ * scanning forever and auto-reconnect dead in the water. */
+void ble_transport_scan_stop(void)
+{
+    if (!s_transport_up) return;
+    ble_gap_disc_cancel();
+    if (s_target.have) {
+        s_mode = MODE_CONNECT;
+        if (!s_conn.conn_handle) start_scan();
+    } else {
+        s_mode = MODE_IDLE;
+        set_stage(CONN_NO_DEVICE, "NO DEVICE");
+    }
+}
+
 void ble_transport_connect(const uint8_t addr[6], uint32_t pin)
 {
+    if (!s_transport_up) return;
+    s_reconnect_wanted = true;
+    ble_gap_conn_cancel();   /* abort any connect attempt already in flight */
     memcpy(s_target.addr, addr, 6);
     s_target.pin     = pin;
     s_target.name[0] = 0;        /* captured from the advert on match */
@@ -755,6 +802,7 @@ void ble_transport_connect(const uint8_t addr[6], uint32_t pin)
 
 void ble_transport_submit_pin(uint32_t pin)
 {
+    if (!s_transport_up) return;
     s_target.pin = pin;
     s_pin_failed = false;
     struct ble_sm_io io = {};
@@ -767,9 +815,15 @@ void ble_transport_submit_pin(uint32_t pin)
 
 void ble_transport_cancel(void)
 {
-    /* Abort: stop auto-reconnect and drop the link. */
-    s_mode        = MODE_IDLE;
-    s_target.have = false;
+    if (!s_transport_up) return;
+    /* Abort: stop auto-reconnect and drop the link (established or still
+     * pending -- s_conn.conn_handle is only set once CONNECT succeeds, so a
+     * ble_gap_connect() still in flight needs its own cancel or it completes
+     * and runs pairing/sync regardless of this call). */
+    s_mode             = MODE_IDLE;
+    s_reconnect_wanted = false;
+    s_target.have      = false;
+    ble_gap_conn_cancel();
     if (s_conn.conn_handle)
         ble_gap_terminate(s_conn.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
     else
@@ -778,6 +832,7 @@ void ble_transport_cancel(void)
 
 void ble_transport_forget(const uint8_t addr[6])
 {
+    if (!s_transport_up) return;
     bool was_active = s_target.have && memcmp(s_target.addr, addr, 6) == 0;
     settings_forget(addr);
 
@@ -803,8 +858,11 @@ void ble_transport_forget(const uint8_t addr[6])
  * can pick the same device back up without reloading settings. */
 void ble_transport_suspend(void)
 {
-    s_mode = MODE_IDLE;
+    if (!s_transport_up) return;
+    s_mode             = MODE_IDLE;
+    s_reconnect_wanted = false;
     ble_gap_disc_cancel();
+    ble_gap_conn_cancel();   /* abort a pending (not yet established) connect too */
     if (s_conn.conn_handle) {
         /* The DISCONNECT handler publishes NO DEVICE (not a reconnect) since
          * s_mode is no longer MODE_CONNECT. */
@@ -818,6 +876,8 @@ void ble_transport_suspend(void)
  * then resume scanning/connecting if the BLE host is already synced. */
 void ble_transport_resume(void)
 {
+    if (!s_transport_up) return;
+    s_reconnect_wanted = true;
     saved_device_t dev;
     if (settings_get_active(&dev)) {
         memcpy(s_target.addr, dev.addr, 6);
@@ -869,5 +929,6 @@ void ble_transport_start(void)
     ble_store_config_init();          /* persist bonds in NVS */
 
     nimble_port_freertos_init(host_task);
+    s_transport_up = true;   /* every onboarding command above is now safe to call */
     ESP_LOGI(TAG, "transport started; waiting for BLE sync...");
 }

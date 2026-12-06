@@ -14,6 +14,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -23,6 +24,13 @@ extern "C" {
 /* Configure the NimBLE host (security/MTU/bond store), then start the host task
  * and begin scanning on sync. Call once from app_main after nimble_port_init(). */
 void ble_transport_start(void);
+
+/* False until ble_transport_start() has run. Every onboarding command below
+ * is a no-op (rather than touching NimBLE, which would crash on a NULL
+ * npl_funcs) until this is true -- the UI can call them from the moment its
+ * buttons exist, which is well before the backend's own (up to ~30s) C6
+ * bring-up gate opens. */
+bool ble_transport_is_up(void);
 
 /* Narrow UI→BLE command: send a broadcast text message on the primary channel.
  * Safe to call from the LVGL task (NimBLE GATT writes are thread-safe). No-op if
@@ -34,6 +42,12 @@ void ble_transport_send_text(const char* text);
 /* Start a discovery scan: report Meshtastic adverts into app_state's scan list
  * (does not connect). */
 void ble_transport_scan(void);
+
+/* Stop an open-ended discovery scan (e.g. the user backed out of Discovery
+ * without picking a device) and fall back to seeking the saved target, if
+ * any -- otherwise go idle. Without this, backing out left the scan running
+ * forever and broke auto-reconnect for the active device. */
+void ble_transport_scan_stop(void);
 
 /* Connect to a specific device and bond. Pass pin = 0 to be prompted for the
  * passkey when the radio requests it (works for both fixed and random PIN); pass

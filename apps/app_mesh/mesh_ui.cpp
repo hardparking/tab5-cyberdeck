@@ -326,10 +326,13 @@ void add_bubble(lv_obj_t *parent, const msg_rec_t *m)
 void append_messages(void)
 {
     if (!s_ui.chat_list) return;
-    uint32_t total = app_state_msg_total();
-    if (total == s_ui.msg_seen) return;
+    if (app_state_msg_total() == s_ui.msg_seen) return;   /* cheap pre-check; not load-bearing */
 
-    uint32_t n         = app_state_copy_messages(s_msg_buf, APP_MAX_MSGS);
+    /* total comes from the SAME locked snapshot as the copy below, so a
+     * message appended between a separate "has anything changed" check and
+     * the copy can no longer cause one to be skipped or drawn twice. */
+    uint32_t total;
+    uint32_t n         = app_state_copy_messages(s_msg_buf, APP_MAX_MSGS, &total);
     uint32_t new_count = total - s_ui.msg_seen;
     if (new_count > n) {
         lv_obj_clean(s_ui.chat_list);
@@ -525,7 +528,11 @@ void disco_row_clicked(lv_event_t *e)
     radio_show(RADIO_MANAGER);                          /* PIN keypad appears via CONN_ENTER_PIN if needed */
 }
 
-void disco_back_clicked(lv_event_t *) { radio_show(RADIO_MANAGER); }
+void disco_back_clicked(lv_event_t *)
+{
+    ble_transport_scan_stop();   /* else the scan runs forever and auto-reconnect is dead until reboot */
+    radio_show(RADIO_MANAGER);
+}
 void disco_rescan_clicked(lv_event_t *)
 {
     ble_transport_scan();
@@ -733,6 +740,9 @@ void clear_body_children(void)
 void set_view(int v)
 {
     if (v < 0 || v > 2 || !s_ui.body) return;
+    /* Leaving Discovery by switching tabs (not just the RADIO back button)
+     * must not leave the open-ended scan running behind the new view. */
+    if (s_ui.view == VIEW_RADIO && s_ui.radio_sub == RADIO_DISCO) ble_transport_scan_stop();
     s_ui.view = v;
     highlight_nav(v);
     clear_body_children();
