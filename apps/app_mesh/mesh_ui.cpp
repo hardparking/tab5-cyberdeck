@@ -5,10 +5,13 @@
  * transport (ble_transport.h) are someone else's module; this file just
  * reads and commands them.
  *
- * Three views reachable by nav button or key '1'/'2'/'3':
+ * Four views reachable by nav button or key '1'/'2'/'3'/'4':
  *   NODES  scrolling list of heard mesh nodes
  *   CHAT   the primary-channel broadcast log + composer
  *   RADIO  device manager -> discovery -> PIN entry (onboarding)
+ *   GPS    a pannable (no background map) scatter of dots for my own
+ *          position and every other node that has reported one, each
+ *          labeled with its short name and distance from me
  *
  * A single 500 ms lv_timer (created in mesh_ui_start, deleted in
  * mesh_ui_exit) is the only app_state -> UI channel: it redraws the status
@@ -19,6 +22,7 @@
 
 #include "mesh_ui.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,13 +46,14 @@ namespace {
 
 const char *TAG = "mesh_ui";
 
-enum { VIEW_NODES = 0, VIEW_CHAT = 1, VIEW_RADIO = 2 };
+enum { VIEW_NODES = 0, VIEW_CHAT = 1, VIEW_RADIO = 2, VIEW_GPS = 3 };
 enum { RADIO_MANAGER = 0, RADIO_DISCO = 1, RADIO_PIN = 2 };
+#define MESH_UI_VIEW_COUNT 4
 
 struct MeshUiState {
     lv_obj_t *root     = nullptr;
     lv_obj_t *body     = nullptr;
-    lv_obj_t *nav_btn[3] = {nullptr, nullptr, nullptr};
+    lv_obj_t *nav_btn[MESH_UI_VIEW_COUNT] = {nullptr, nullptr, nullptr, nullptr};
     int       view     = VIEW_NODES;
 
     /* status strip */
@@ -81,6 +86,16 @@ struct MeshUiState {
     uint32_t  saved_n        = 0;
     uint32_t  scan_n         = 0;
     uint32_t  last_scan_gen  = 0xFFFFFFFFu;
+
+    /* GPS: no background map -- a plain pannable scatter of node dots,
+     * labeled with name + distance, relative to gps_center_lat/lon. */
+    lv_obj_t *gps_root = nullptr;
+    lv_obj_t *gps_mark = nullptr;          /* viewport-sized draw+touch surface */
+    double    gps_center_lat = 0, gps_center_lon = 0;
+    double    gps_px_per_deg = 0;          /* auto-fit scale, set once by gps_init_center */
+    uint32_t  gps_node_n = 0;              /* nodes_buf entries valid for marker drawing */
+    uint32_t  gps_my_num = 0;
+    bool      gps_centered_once = false;
 
     lv_timer_t *timer = nullptr;
 };
@@ -684,7 +699,7 @@ void radio_refresh(const app_snapshot_t *snap)
     bool in_pin = (s_ui.view == VIEW_RADIO && s_ui.radio_sub == RADIO_PIN);
     if (snap->state == CONN_ENTER_PIN && !in_pin) {
         s_ui.view = VIEW_RADIO;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < MESH_UI_VIEW_COUNT; i++) {
             if (!s_ui.nav_btn[i]) continue;
             if (i == VIEW_RADIO) lv_obj_add_state(s_ui.nav_btn[i], LV_STATE_CHECKED);
             else lv_obj_remove_state(s_ui.nav_btn[i], LV_STATE_CHECKED);
@@ -694,6 +709,8 @@ void radio_refresh(const app_snapshot_t *snap)
             s_ui.nodes_list = s_ui.nodes_count_lbl = nullptr;
             s_ui.chat_list = s_ui.chat_input = s_ui.chat_send_btn = s_ui.chat_kb = nullptr;
             s_ui.radio_root = s_ui.mgr_status_lbl = s_ui.pin_ta = s_ui.pin_kb = nullptr;
+            s_ui.gps_root = s_ui.gps_mark = nullptr;
+            s_ui.gps_centered_once = false;
             ensure_radio_root();
             build_pin();
         }
@@ -717,11 +734,367 @@ void radio_refresh(const app_snapshot_t *snap)
     }
 }
 
+/* ---- GPS ---- */
+/* No background map: a blank, pannable scatter of mesh node positions
+ * relative to your own, each labeled with its short name and distance.
+ * Plain equirectangular-ish projection (longitude scaled by cos(center
+ * latitude) so it isn't squashed east-west) -- there's no tile/zoom concept
+ * to carry, so this intentionally doesn't use real-world map math. */
+
+void draw_dot(lv_layer_t *layer, int32_t cx, int32_t cy)
+{
+    int32_t r = 5;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color      = g_pal.ok;
+    d.bg_opa        = LV_OPA_COVER;
+    d.radius        = LV_RADIUS_CIRCLE;
+    d.border_width  = 1;
+    d.border_color  = g_pal.bg;
+    d.border_opa    = LV_OPA_COVER;
+    lv_area_t a     = {cx - r, cy - r, cx + r, cy + r};
+    lv_draw_rect(layer, &d, &a);
+}
+
+/* My own position: a scope/reticle (two concentric rings, a center dot, and
+ * four crosshair ticks) instead of a plain dot, so "where I am" reads
+ * instantly among a cluster of plain node dots. */
+/* is_estimate: warn-colored instead of accent-colored, so an approximated
+ * position (see gps_resolve_self) is never visually confused with a real
+ * GPS fix. */
+void draw_target(lv_layer_t *layer, int32_t cx, int32_t cy, bool is_estimate)
+{
+    lv_color_t col = is_estimate ? g_pal.warn : g_pal.accent;
+
+    lv_draw_rect_dsc_t ring;
+    lv_draw_rect_dsc_init(&ring);
+    ring.bg_opa        = LV_OPA_TRANSP;
+    ring.radius        = LV_RADIUS_CIRCLE;
+    ring.border_color  = col;
+    ring.border_opa    = LV_OPA_COVER;
+    ring.border_width  = 2;
+
+    lv_area_t outer = {cx - 15, cy - 15, cx + 15, cy + 15};
+    lv_draw_rect(layer, &ring, &outer);
+    lv_area_t inner = {cx - 9, cy - 9, cx + 9, cy + 9};
+    lv_draw_rect(layer, &ring, &inner);
+
+    lv_draw_rect_dsc_t dot;
+    lv_draw_rect_dsc_init(&dot);
+    dot.bg_color = col;
+    dot.bg_opa   = LV_OPA_COVER;
+    dot.radius   = LV_RADIUS_CIRCLE;
+    lv_area_t center = {cx - 3, cy - 3, cx + 3, cy + 3};
+    lv_draw_rect(layer, &dot, &center);
+
+    lv_draw_line_dsc_t ln;
+    lv_draw_line_dsc_init(&ln);
+    ln.color = col;
+    ln.width = 2;
+    ln.opa   = LV_OPA_COVER;
+    const int32_t ticks[4][4] = {
+        {0, -19, 0, -26}, {0, 19, 0, 26}, {-19, 0, -26, 0}, {19, 0, 26, 0},
+    };
+    for (int i = 0; i < 4; i++) {
+        ln.p1.x = cx + ticks[i][0]; ln.p1.y = cy + ticks[i][1];
+        ln.p2.x = cx + ticks[i][2]; ln.p2.y = cy + ticks[i][3];
+        lv_draw_line(layer, &ln);
+    }
+}
+
+/* Great-circle distance in miles (haversine). */
+double gps_distance_miles(double lat1, double lon1, double lat2, double lon2)
+{
+    const double R_MI = 3958.8;
+    double rlat1 = lat1 * M_PI / 180.0, rlat2 = lat2 * M_PI / 180.0;
+    double dlat  = rlat2 - rlat1;
+    double dlon  = (lon2 - lon1) * M_PI / 180.0;
+    double a     = sin(dlat / 2) * sin(dlat / 2) + cos(rlat1) * cos(rlat2) * sin(dlon / 2) * sin(dlon / 2);
+    return R_MI * 2.0 * atan2(sqrt(a), sqrt(1.0 - a));
+}
+
+/* "Where am I": my own node's real GPS fix if the radio has one, else an
+ * estimate averaged from whichever nodes with a position are currently the
+ * *closest available* by hop count. Ideally that's hops==0 (heard
+ * directly), but a direct neighbor isn't always in the node DB at any given
+ * moment -- rather than require exactly 0 and fail whenever that's briefly
+ * empty, find the minimum hop count actually present among positioned nodes
+ * and average that nearest tier. Nodes with no valid hop count are excluded
+ * from that tier (unknown distance, don't dilute a "nearby" estimate with
+ * them) unless NO node has valid hop info at all, in which case hop-based
+ * filtering is impossible and every positioned node is used as a last
+ * resort. *out_is_estimate tells the caller which case this was. Returns
+ * false if neither a fix nor any position is available at all. */
+bool gps_resolve_self(const node_rec_t *nodes, uint32_t n, uint32_t my_num,
+                       double *out_lat, double *out_lon, bool *out_is_estimate)
+{
+    for (uint32_t i = 0; i < n; i++) {
+        const node_rec_t *r = &nodes[i];
+        if (r->num == my_num && r->has_position && r->position.has_loc) {
+            *out_lat         = r->position.lat_i * 1e-7;
+            *out_lon         = r->position.lon_i * 1e-7;
+            *out_is_estimate = false;
+            return true;
+        }
+    }
+
+    int min_hops = -1;
+    for (uint32_t i = 0; i < n; i++) {
+        const node_rec_t *r = &nodes[i];
+        if (!r->has_position || !r->position.has_loc || !r->hops_valid) continue;
+        if (min_hops < 0 || r->hops < min_hops) min_hops = r->hops;
+    }
+
+    double   sum_lat = 0, sum_lon = 0;
+    uint32_t cnt = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const node_rec_t *r = &nodes[i];
+        if (!r->has_position || !r->position.has_loc) continue;
+        if (min_hops >= 0 && (!r->hops_valid || r->hops != min_hops)) continue; /* keep only the nearest known tier */
+        sum_lat += r->position.lat_i * 1e-7;
+        sum_lon += r->position.lon_i * 1e-7;
+        cnt++;
+    }
+    if (cnt == 0) return false;
+    *out_lat         = sum_lat / cnt;
+    *out_lon         = sum_lon / cnt;
+    *out_is_estimate = true;
+    return true;
+}
+
+/* Marker overlay: projects every known position (self + other nodes) to
+ * screen pixels around gps_center_lat/lon and draws a dot plus a
+ * name+distance label, same draw-event shape as deck_panel's panel_event.
+ * nodes_buf/gps_node_n/gps_my_num are refreshed once per tick by refresh_cb
+ * (position updates don't bump app_state_nodes_gen()). */
+void gps_draw_event(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_DRAW_MAIN) return;
+    if (!s_ui.nodes_buf || s_ui.gps_px_per_deg <= 0) return;
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_obj_t   *obj   = lv_event_get_target_obj(e);
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    int32_t vw = lv_area_get_width(&a);
+    int32_t vh = lv_area_get_height(&a);
+    double  cos_lat = cos(s_ui.gps_center_lat * M_PI / 180.0);
+
+    bool   has_self = false, self_is_estimate = false;
+    double self_lat = 0, self_lon = 0;
+    has_self = gps_resolve_self(s_ui.nodes_buf, s_ui.gps_node_n, s_ui.gps_my_num,
+                                 &self_lat, &self_lon, &self_is_estimate);
+
+    lv_draw_label_dsc_t ld;
+    lv_draw_label_dsc_init(&ld);
+    ld.font  = g_font.mono_s;
+    ld.color = g_pal.text;
+
+    /* "Me" is drawn once, separately -- it's either my own node's real fix
+     * or a synthesized estimate that isn't any particular node's position,
+     * so it doesn't fit the per-node loop below. */
+    if (has_self) {
+        double  dlat = self_lat - s_ui.gps_center_lat;
+        double  dlon = (self_lon - s_ui.gps_center_lon) * cos_lat;
+        int32_t sx   = vw / 2 + (int32_t)lround(dlon * s_ui.gps_px_per_deg);
+        int32_t sy   = vh / 2 - (int32_t)lround(dlat * s_ui.gps_px_per_deg);
+        /* Left bound is wider than the right: the label only extends
+         * rightward from the dot (offset 29, up to 150 wide), so a dot just
+         * off the left edge can still have most of its label on-screen. */
+        if (sx >= -190 && sx <= vw + 60 && sy >= -40 && sy <= vh + 40) {
+            draw_target(layer, a.x1 + sx, a.y1 + sy, self_is_estimate);
+            char label[48];
+            snprintf(label, sizeof(label), "%s", self_is_estimate ? "YOU (~est)" : "YOU");
+            lv_area_t ta = {a.x1 + sx + 29, a.y1 + sy - 8, a.x1 + sx + 179, a.y1 + sy + 10};
+            ld.text = label;
+            lv_draw_label(layer, &ld, &ta);
+        }
+    }
+
+    for (uint32_t i = 0; i < s_ui.gps_node_n; i++) {
+        const node_rec_t *n = &s_ui.nodes_buf[i];
+        if (n->num == s_ui.gps_my_num) continue; /* drawn above if it had a real fix */
+        /* has_position only means "this NodeInfo included a Position
+         * submessage" -- Meshtastic sends one with lat_i=lon_i=0 before a
+         * GPS fix. has_loc is the actual "these coordinates are real" flag. */
+        if (!n->has_position || !n->position.has_loc) continue;
+        double lat = n->position.lat_i * 1e-7;
+        double lon = n->position.lon_i * 1e-7;
+
+        double dlat = lat - s_ui.gps_center_lat;
+        double dlon = (lon - s_ui.gps_center_lon) * cos_lat;
+        int32_t sx  = vw / 2 + (int32_t)lround(dlon * s_ui.gps_px_per_deg);
+        int32_t sy  = vh / 2 - (int32_t)lround(dlat * s_ui.gps_px_per_deg);
+        /* Left bound wider than the right -- see the "YOU" marker's comment
+         * above; same reasoning for the name+distance label here. */
+        if (sx < -170 || sx > vw + 60 || sy < -40 || sy > vh + 40) continue;
+
+        draw_dot(layer, a.x1 + sx, a.y1 + sy);
+
+        const char *name = (n->has_user && n->short_name[0]) ? n->short_name : "?";
+        char label[48];
+        if (has_self)
+            /* A ~ prefix when "me" is itself an estimate: the distance is
+             * only as good as that guess, and it can jump as the nearest
+             * hop tier changes tick to tick -- don't show it as precise. */
+            snprintf(label, sizeof(label), "%s %s%.1fmi", name, self_is_estimate ? "~" : "",
+                     gps_distance_miles(self_lat, self_lon, lat, lon));
+        else          snprintf(label, sizeof(label), "%s", name);
+        lv_area_t ta = {a.x1 + sx + 9, a.y1 + sy - 8, a.x1 + sx + 159, a.y1 + sy + 10};
+        ld.text = label;
+        lv_draw_label(layer, &ld, &ta);
+    }
+}
+
+/* Live 1:1 drag: convert the pixel delta straight to a lat/lon delta at the
+ * current scale and redraw. No grid/tiles to reposition, so there's nothing
+ * to rebuild -- just move the projection's reference point. */
+void gps_press_event(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_PRESSING || s_ui.gps_px_per_deg <= 0) return;
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev) return;
+    lv_point_t v;
+    lv_indev_get_vect(indev, &v);
+    if (v.x == 0 && v.y == 0) return;
+
+    double cos_lat = cos(s_ui.gps_center_lat * M_PI / 180.0);
+    if (cos_lat < 0.01) cos_lat = 0.01; /* guard division below for the lon update this tick */
+    s_ui.gps_center_lon -= (double)v.x / s_ui.gps_px_per_deg / cos_lat;
+    s_ui.gps_center_lat += (double)v.y / s_ui.gps_px_per_deg;
+    /* Clamp well short of the poles: past ~85 deg, cos(lat) in the NEXT
+     * tick's longitude scaling (and in gps_draw_event's projection) heads
+     * to 0 or negative, which would make horizontal pan run away and
+     * silently mirror east/west instead of just stopping. */
+    if (s_ui.gps_center_lat > 85.0) s_ui.gps_center_lat = 85.0;
+    if (s_ui.gps_center_lat < -85.0) s_ui.gps_center_lat = -85.0;
+    if (s_ui.gps_mark) lv_obj_invalidate(s_ui.gps_mark);
+}
+
+/* Initial center + scale: gps_resolve_self's real-fix-or-nearby-estimate,
+ * else the centroid of every node that has reported a position (a
+ * whole-mesh view when nothing closer is known), else left unresolved. The
+ * scale is auto-fit so every known position lands within ~42% of the
+ * viewport's shorter dimension, capped at a sane local-mesh radius so one
+ * far-off outlier (e.g. an MQTT-bridged node continents away) can't
+ * collapse the whole view down to overlapping dots -- refined by panning
+ * either way. Reuses nodes_buf (the same PSRAM scratch buffer NODES uses;
+ * the two views are mutually exclusive).
+ *
+ * gps_centered_once only latches once a center was actually resolvable
+ * (either tier, or at least one positioned node for the centroid); called
+ * again by refresh_cb every tick until then, so a GPS tab opened before any
+ * position has arrived (e.g. mid-sync) catches up instead of sitting
+ * stuck on whatever it guessed the one time it ran. */
+void gps_init_center(void)
+{
+    if (s_ui.gps_centered_once || !s_ui.nodes_buf || !s_ui.gps_root) return;
+
+    app_snapshot_t snap;
+    app_state_snapshot(&snap);
+    uint32_t n = app_state_copy_nodes(s_ui.nodes_buf, APP_MAX_NODES);
+    s_ui.gps_node_n = n;
+    s_ui.gps_my_num = snap.my_num;
+
+    double lat, lon;
+    bool   is_estimate;
+    bool   resolved = gps_resolve_self(s_ui.nodes_buf, n, snap.my_num, &lat, &lon, &is_estimate);
+    uint32_t cnt = 0;
+    if (!resolved) {
+        double   sum_lat = 0, sum_lon = 0;
+        for (uint32_t i = 0; i < n; i++) {
+            const node_rec_t *r = &s_ui.nodes_buf[i];
+            if (!r->has_position || !r->position.has_loc) continue;
+            sum_lat += r->position.lat_i * 1e-7;
+            sum_lon += r->position.lon_i * 1e-7;
+            cnt++;
+        }
+        if (cnt == 0) return; /* nothing to center on yet; retry next tick */
+        lat = sum_lat / cnt;
+        lon = sum_lon / cnt;
+        ESP_LOGI(TAG, "gps: centering on centroid of %lu positioned nodes (no self fix/estimate yet)",
+                 (unsigned long)cnt);
+    } else {
+        ESP_LOGI(TAG, "gps: self %s at lat=%.5f lon=%.5f", is_estimate ? "ESTIMATE" : "FIX", lat, lon);
+    }
+    s_ui.gps_centered_once = true;
+    s_ui.gps_center_lat    = lat;
+    s_ui.gps_center_lon    = lon;
+
+    double cos_lat   = cos(lat * M_PI / 180.0);
+    double max_delta = 0.01; /* floor: avoids an absurd zoom when points coincide */
+    for (uint32_t i = 0; i < n; i++) {
+        const node_rec_t *r = &s_ui.nodes_buf[i];
+        if (!r->has_position || !r->position.has_loc) continue;
+        double dlat = fabs(r->position.lat_i * 1e-7 - lat);
+        double dlon = fabs(r->position.lon_i * 1e-7 - lon) * cos_lat;
+        if (dlat > max_delta) max_delta = dlat;
+        if (dlon > max_delta) max_delta = dlon;
+    }
+    const double kMaxLocalDelta = 0.5; /* ~35-55 miles depending on latitude */
+    if (max_delta > kMaxLocalDelta) max_delta = kMaxLocalDelta;
+
+    lv_obj_update_layout(s_ui.gps_root); /* just created this tick; width/height aren't resolved yet otherwise */
+    int32_t vw = lv_obj_get_width(s_ui.gps_root);
+    int32_t vh = lv_obj_get_height(s_ui.gps_root);
+    if (vw <= 0) vw = 1280;
+    if (vh <= 0) vh = 600;
+    double px_per_deg = ((double)(vw < vh ? vw : vh) * 0.42) / max_delta;
+    if (px_per_deg < 50.0) px_per_deg = 50.0;
+    if (px_per_deg > 200000.0) px_per_deg = 200000.0;
+    s_ui.gps_px_per_deg = px_per_deg;
+}
+
+/* Scale gps_px_per_deg in place around whatever's currently centered --
+ * there's no tile grid to rebuild anymore, just a redraw. */
+void gps_zoom_in_clicked(lv_event_t *)
+{
+    if (s_ui.gps_px_per_deg <= 0) return;
+    s_ui.gps_px_per_deg *= 1.3;
+    if (s_ui.gps_px_per_deg > 200000.0) s_ui.gps_px_per_deg = 200000.0;
+    if (s_ui.gps_mark) lv_obj_invalidate(s_ui.gps_mark);
+}
+
+void gps_zoom_out_clicked(lv_event_t *)
+{
+    if (s_ui.gps_px_per_deg <= 0) return;
+    s_ui.gps_px_per_deg /= 1.3;
+    if (s_ui.gps_px_per_deg < 10.0) s_ui.gps_px_per_deg = 10.0;
+    if (s_ui.gps_mark) lv_obj_invalidate(s_ui.gps_mark);
+}
+
+void build_gps_view(lv_obj_t *parent)
+{
+    lv_obj_t *root = deck_box(parent);
+    lv_obj_set_size(root, LV_PCT(100), LV_PCT(100));
+    s_ui.gps_root = root;
+
+    /* Single draw+touch surface: no background to render, so there's
+     * nothing else under it. CLICKABLE (not SCROLLABLE) -- panning is
+     * hand-rolled in gps_press_event, not LVGL's scroll engine. */
+    lv_obj_t *mark = deck_box(root);
+    lv_obj_set_size(mark, LV_PCT(100), LV_PCT(100));
+    lv_obj_add_flag(mark, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(mark, gps_draw_event, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_add_event_cb(mark, gps_press_event, LV_EVENT_PRESSING, nullptr);
+    s_ui.gps_mark = mark;
+
+    lv_obj_t *zoom_col = deck_box(root);
+    lv_obj_set_flex_flow(zoom_col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(zoom_col, 8, 0);
+    lv_obj_align(zoom_col, LV_ALIGN_BOTTOM_RIGHT, -8, -8);
+    lv_obj_t *zin = deck_button(zoom_col, "+", g_font.disp_s);
+    lv_obj_add_event_cb(zin, gps_zoom_in_clicked, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t *zout = deck_button(zoom_col, "-", g_font.disp_s);
+    lv_obj_add_event_cb(zout, gps_zoom_out_clicked, LV_EVENT_CLICKED, nullptr);
+
+    gps_init_center();
+}
+
 /* ---- top-level view switch ---- */
 
 void highlight_nav(int v)
 {
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < MESH_UI_VIEW_COUNT; i++) {
         if (!s_ui.nav_btn[i]) continue;
         if (i == v) lv_obj_add_state(s_ui.nav_btn[i], LV_STATE_CHECKED);
         else lv_obj_remove_state(s_ui.nav_btn[i], LV_STATE_CHECKED);
@@ -735,11 +1108,13 @@ void clear_body_children(void)
     s_ui.nodes_list = s_ui.nodes_count_lbl = nullptr;
     s_ui.chat_list = s_ui.chat_input = s_ui.chat_send_btn = s_ui.chat_kb = nullptr;
     s_ui.radio_root = s_ui.mgr_status_lbl = s_ui.pin_ta = s_ui.pin_kb = nullptr;
+    s_ui.gps_root = s_ui.gps_mark = nullptr;
+    s_ui.gps_centered_once = false;
 }
 
 void set_view(int v)
 {
-    if (v < 0 || v > 2 || !s_ui.body) return;
+    if (v < 0 || v > VIEW_GPS || !s_ui.body) return;
     /* Leaving Discovery by switching tabs (not just the RADIO back button)
      * must not leave the open-ended scan running behind the new view. */
     if (s_ui.view == VIEW_RADIO && s_ui.radio_sub == RADIO_DISCO) ble_transport_scan_stop();
@@ -757,6 +1132,7 @@ void set_view(int v)
             ensure_radio_root();
             rebuild_manager();
             break;
+        case VIEW_GPS: build_gps_view(s_ui.body); break;
         default: break;
     }
 }
@@ -781,6 +1157,15 @@ void refresh_cb(lv_timer_t *)
 
     append_messages();
     if (s_ui.view == VIEW_CHAT) update_send_enabled(&snap);
+
+    if (s_ui.view == VIEW_GPS && s_ui.gps_mark && s_ui.nodes_buf) {
+        gps_init_center(); /* no-op once centered; retries if opened before any position arrived */
+        /* Position updates don't bump app_state_nodes_gen(), so just re-copy
+         * unconditionally every tick (cheap: <=APP_MAX_NODES node_rec_t). */
+        s_ui.gps_node_n = app_state_copy_nodes(s_ui.nodes_buf, APP_MAX_NODES);
+        s_ui.gps_my_num = snap.my_num;
+        lv_obj_invalidate(s_ui.gps_mark);
+    }
 
     radio_refresh(&snap);
 }
@@ -831,8 +1216,8 @@ void mesh_ui_start(lv_obj_t *parent)
     lv_obj_t *nav = row_box(root, 56);
     lv_obj_set_style_pad_hor(nav, 16, 0);
     lv_obj_set_style_pad_column(nav, 10, 0);
-    static const char *kNavText[3] = {"NODES", "CHAT", "RADIO"};
-    for (int i = 0; i < 3; i++) {
+    static const char *kNavText[MESH_UI_VIEW_COUNT] = {"NODES", "CHAT", "RADIO", "GPS"};
+    for (int i = 0; i < MESH_UI_VIEW_COUNT; i++) {
         lv_obj_t *b = deck_button(nav, kNavText[i], g_font.disp_s);
         lv_obj_add_event_cb(b, nav_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         s_ui.nav_btn[i] = b;
@@ -876,6 +1261,7 @@ bool mesh_ui_key(const deck_key_t *k)
         case HID_1: set_view(VIEW_NODES); return true;
         case HID_1 + 1: set_view(VIEW_CHAT); return true;
         case HID_1 + 2: set_view(VIEW_RADIO); return true;
+        case HID_1 + 3: set_view(VIEW_GPS); return true;
         default: return false;
     }
 }

@@ -580,6 +580,7 @@ bool net_arp_mac(const char *ip, uint8_t mac[6])
 
 typedef struct {
     char *url;
+    char *ua;    /* NULL = IDF default User-Agent */
     char *body;
     size_t len;
     net_fetch_cb_t cb;
@@ -593,23 +594,25 @@ static void fetch_deliver(void *arg)
     if (f->alive == NULL || *f->alive) f->cb(f->body, f->len, f->user);
     free(f->body);
     free(f->url);
+    free(f->ua);
     free(f);
 }
 
 static void fetch_task(void *arg)
 {
     fetch_t *f = (fetch_t *)arg;
-    f->body    = net_http_get(f->url, &f->len);
+    f->body    = net_http_get_ua(f->url, f->ua, &f->len);
     hal_lvgl_lock(0);
     lv_async_call(fetch_deliver, f); /* lv_async_call is not thread safe: hold the lock */
     hal_lvgl_unlock();
     vTaskDelete(NULL);
 }
 
-void net_fetch(const char *url, net_fetch_cb_t cb, void *user, volatile bool *alive)
+static void fetch_start(const char *url, const char *ua, net_fetch_cb_t cb, void *user, volatile bool *alive)
 {
     fetch_t *f = (fetch_t *)calloc(1, sizeof(fetch_t));
     f->url     = strdup(url);
+    f->ua      = ua ? strdup(ua) : NULL;
     f->cb      = cb;
     f->user    = user;
     f->alive   = alive;
@@ -617,6 +620,16 @@ void net_fetch(const char *url, net_fetch_cb_t cb, void *user, volatile bool *al
     if (xTaskCreatePinnedToCore(fetch_task, "fetch", 10240, f, 4, NULL, 0) != pdPASS) {
         lv_async_call(fetch_deliver, f);
     }
+}
+
+void net_fetch(const char *url, net_fetch_cb_t cb, void *user, volatile bool *alive)
+{
+    fetch_start(url, NULL, cb, user, alive);
+}
+
+void net_fetch_ua(const char *url, const char *ua, net_fetch_cb_t cb, void *user, volatile bool *alive)
+{
+    fetch_start(url, ua, cb, user, alive);
 }
 
 /* ---- HTTP ---------------------------------------------------------------- */
@@ -824,19 +837,27 @@ bool net_speed_upload(const char *url, size_t bytes, int timeout_ms, float *ms)
     return ok;
 }
 
-char *net_http_get(const char *url, size_t *len)
+char *net_http_get_ua(const char *url, const char *ua, size_t *len)
 {
-    if (s_state != NET_CONNECTED) return NULL;
+    if (s_state != NET_CONNECTED) {
+        ESP_LOGW(TAG, "GET %s skipped: not connected (state=%d)", url, (int)s_state);
+        return NULL;
+    }
     esp_http_client_config_t cfg = {0};
     cfg.url                      = url;
+    cfg.user_agent               = ua; /* NULL -> esp_http_client's own default */
     cfg.timeout_ms               = 10000;
     cfg.crt_bundle_attach        = esp_crt_bundle_attach;
     cfg.buffer_size              = 2048;
     esp_http_client_handle_t c   = esp_http_client_init(&cfg);
-    if (c == NULL) return NULL;
+    if (c == NULL) {
+        ESP_LOGE(TAG, "GET %s: esp_http_client_init failed", url);
+        return NULL;
+    }
 
     char *buf = NULL;
-    if (esp_http_client_open(c, 0) == ESP_OK) {
+    esp_err_t open_err = esp_http_client_open(c, 0);
+    if (open_err == ESP_OK) {
         esp_http_client_fetch_headers(c);
         int status = esp_http_client_get_status_code(c);
         size_t cap = 8192, n = 0;
@@ -861,8 +882,15 @@ char *net_http_get(const char *url, size_t *len)
             free(buf);
             buf = NULL;
         }
+    } else {
+        ESP_LOGW(TAG, "GET %s: open failed (%s)", url, esp_err_to_name(open_err));
     }
     esp_http_client_close(c);
     esp_http_client_cleanup(c);
     return buf;
+}
+
+char *net_http_get(const char *url, size_t *len)
+{
+    return net_http_get_ua(url, NULL, len);
 }
