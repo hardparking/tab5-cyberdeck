@@ -84,6 +84,10 @@ bool net_time_synced(void);
  * frees). Call from a worker task, never the LVGL task. NULL on failure. */
 char *net_http_get(const char *url, size_t *len);
 
+/* Like net_http_get, but with a caller-supplied User-Agent header (NULL falls
+ * back to esp_http_client's own default) -- for APIs that require one. */
+char *net_http_get_ua(const char *url, const char *ua, size_t *len);
+
 /* Blocking request with a method, optional HTTP basic auth and an optional
  * JSON body (CouchDB and friends). The response body comes back malloc'd and
  * NUL-terminated whatever the status (error replies are useful), with the
@@ -108,6 +112,9 @@ void net_http_idle(void);
  * the result arrives, `cb` is skipped (e.g. the module was closed). */
 typedef void (*net_fetch_cb_t)(char *body, size_t len, void *user);
 void net_fetch(const char *url, net_fetch_cb_t cb, void *user, volatile bool *alive);
+
+/* Like net_fetch, but with a caller-supplied User-Agent header. */
+void net_fetch_ua(const char *url, const char *ua, net_fetch_cb_t cb, void *user, volatile bool *alive);
 
 #ifdef __cplusplus
 }

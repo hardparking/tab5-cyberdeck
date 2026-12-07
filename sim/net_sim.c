@@ -178,15 +178,20 @@ static void fetch_deliver(void *arg)
     free(f);
 }
 
-void net_fetch(const char *url, net_fetch_cb_t cb, void *user, volatile bool *alive)
+void net_fetch_ua(const char *url, const char *ua, net_fetch_cb_t cb, void *user, volatile bool *alive)
 {
     fetch_t *f = (fetch_t *)calloc(1, sizeof(fetch_t));
     f->url     = strdup(url);
     f->cb      = cb;
     f->user    = user;
     f->alive   = alive;
-    f->body    = net_http_get(url, &f->len); /* the simulator just blocks */
+    f->body    = net_http_get_ua(url, ua, &f->len); /* the simulator just blocks */
     lv_async_call(fetch_deliver, f);
+}
+
+void net_fetch(const char *url, net_fetch_cb_t cb, void *user, volatile bool *alive)
+{
+    net_fetch_ua(url, NULL, cb, user, alive);
 }
 
 /* curl does the talking; the body goes through a temp file to stay clear of
@@ -339,10 +344,11 @@ bool net_arp_mac(const char *ip, uint8_t mac[6])
     return false;
 }
 
-char *net_http_get(const char *url, size_t *len)
+char *net_http_get_ua(const char *url, const char *ua, size_t *len)
 {
-    char cmd[1024];
-    snprintf(cmd, sizeof(cmd), "curl -sfL --max-time 10 '%s'", url);
+    char cmd[1200];
+    if (ua) snprintf(cmd, sizeof(cmd), "curl -sfL --max-time 10 -A '%s' '%s'", ua, url);
+    else    snprintf(cmd, sizeof(cmd), "curl -sfL --max-time 10 '%s'", url);
     FILE *p = popen(cmd, "r");
     if (p == NULL) return NULL;
     size_t cap = 8192, n = 0;
@@ -363,4 +369,9 @@ char *net_http_get(const char *url, size_t *len)
     buf[n] = '\0';
     if (len) *len = n;
     return buf;
+}
+
+char *net_http_get(const char *url, size_t *len)
+{
+    return net_http_get_ua(url, NULL, len);
 }
