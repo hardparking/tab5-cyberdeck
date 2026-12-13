@@ -692,8 +692,10 @@ static lv_obj_t *build_applications(lv_obj_t *page)
     lv_obj_t *list = column_panel(page, 0);
     lv_obj_set_size(list, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_pad_row(list, 6, 0);
-    /* deck_panel is not scrollable by default; the list outgrows the page. */
-    lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
+    /* deck_panel is not scrollable by default; the list outgrows the page.
+     * It must be CLICKABLE too: deck_panel() strips that, and lv_obj_hit_test()
+     * skips non-clickable objects, so a touch drag never reached the list. */
+    lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
     deck_section(list, "APPLICATIONS");
     lv_obj_t *focus_sw = NULL;
@@ -760,7 +762,8 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
          * as one scrolling column instead. */
         lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(root, 20, 0);
-        lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+        /* CLICKABLE as well, or touch drags never reach it (deck_box strips it). */
+        lv_obj_add_flag(root, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_scroll_dir(root, LV_DIR_VER);
     } else {
         lv_obj_set_flex_flow(root, LV_FLEX_FLOW_ROW);
