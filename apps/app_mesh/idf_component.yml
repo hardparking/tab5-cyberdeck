@@ -1,0 +1,7 @@
+# The built-in LoRa radio (M5Stack Module13.2 LoRa-1262 on the M-Bus):
+# M5Stack's own driver for the module's M5IOE1 I/O expander (power and reset),
+# and RadioLib for the SX1262 (its ESP-IDF HAL uses spi_master, so it runs on
+# the P4). Versions as proven on the M5Stack Fire on 2026-12-12.
+dependencies:
+  m5stack/m5ioe1: "1.0.9"
+  jgromes/radiolib: "8.0.0"

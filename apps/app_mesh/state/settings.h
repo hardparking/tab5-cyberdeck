@@ -41,6 +41,35 @@ bool settings_is_saved(const uint8_t addr[6], char* pin_out);
 /* Remove a device from the saved list; clears the active device if it matches. */
 void settings_forget(const uint8_t addr[6]);
 
+/* ---- radio source + the built-in LoRa node (M-Bus LoRa-1262) ---- */
+
+typedef enum { MESH_SRC_BLE = 0, MESH_SRC_LORA = 1 } mesh_source_t;
+
+#define MESH_LORA_CFG_VERSION 1
+
+typedef struct {
+    uint8_t  version;        /* MESH_LORA_CFG_VERSION; anything else = defaults */
+    uint8_t  source;         /* mesh_source_t                                 */
+    uint8_t  preset;         /* meshtastic ModemPreset id (lora_ota.h)        */
+    uint8_t  hop_limit;      /* 1..7                                          */
+    uint16_t slot;           /* US frequency slot, 0 = from the channel name  */
+    uint8_t  tx_enabled;     /* 0 until the user turns transmit on            */
+    int8_t   tx_power;       /* dBm, SX1262 max 22                            */
+    char     channel[12];    /* primary channel name, "" = the preset name    */
+    uint8_t  psk[32];
+    uint8_t  psk_len;        /* 1 = default-key index (AQ== is {1})           */
+    char     long_name[40];  /* "" = derived from the node number             */
+    char     short_name[5];
+    int8_t   pin_nss;        /* last GPIOs the probe found, -1 = unknown      */
+    int8_t   pin_busy;
+} mesh_lora_cfg_t;
+
+/* The defaults: NYC Mesh MS48 (MediumSlow, slot 48 = 913.875 MHz, key AQ==,
+ * hop limit 7), transmit off, Bluetooth as the source. */
+void settings_lora_defaults(mesh_lora_cfg_t* out);
+void settings_get_lora(mesh_lora_cfg_t* out);
+void settings_set_lora(const mesh_lora_cfg_t* cfg);
+
 #ifdef __cplusplus
 }
 #endif

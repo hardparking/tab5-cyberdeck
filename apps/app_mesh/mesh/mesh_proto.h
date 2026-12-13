@@ -98,6 +98,24 @@ size_t mesh_encode_text(const char* text, uint8_t* buf, size_t cap);
  * on failure). Returns true if decoding succeeded. */
 bool mesh_decode_fromradio(const uint8_t* data, uint16_t len, mesh_event_t* ev);
 
+/* ---- over the air (the built-in LoRa radio speaks the mesh directly) ---- */
+
+/* Decode a decrypted meshtastic_Data payload that `from` sent. TEXT_MESSAGE_APP,
+ * POSITION_APP and TELEMETRY_APP map as in mesh_decode_fromradio; NODEINFO_APP
+ * (a User) becomes MESH_EV_NODE_INFO with num = from and has_user set. Returns
+ * false (kind MESH_EV_DECODE_FAIL) when the bytes are not a Data protobuf or
+ * carry portnum 0, which is how Meshtastic itself spots a wrong channel key.
+ * *portnum_out (if non-NULL) receives the portnum on success. */
+bool mesh_decode_data(const uint8_t* data, size_t len, uint32_t from, mesh_event_t* ev, int* portnum_out);
+
+/* Encode a meshtastic_Data{TEXT_MESSAGE_APP, text}. Returns bytes, 0 on failure. */
+size_t mesh_encode_data_text(const char* text, uint8_t* buf, size_t cap);
+
+/* Encode a meshtastic_Data{NODEINFO_APP, User{"!%08x", long, short, PRIVATE_HW,
+ * CLIENT_MUTE}}. Returns bytes, 0 on failure. */
+size_t mesh_encode_data_user(uint32_t num, const char* long_name, const char* short_name,
+                             bool want_response, uint8_t* buf, size_t cap);
+
 #ifdef __cplusplus
 }
 #endif

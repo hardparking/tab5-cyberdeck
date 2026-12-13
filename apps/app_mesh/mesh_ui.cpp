@@ -33,6 +33,9 @@
 
 #include "app_state.h"
 #include "ble_transport.h"
+#include "lora_ota.h"
+#include "lora_transport.h"
+#include "mesh_backend.h"
 #include "settings.h"
 
 #include "deck_attr.h"
@@ -86,6 +89,24 @@ struct MeshUiState {
     uint32_t  saved_n        = 0;
     uint32_t  scan_n         = 0;
     uint32_t  last_scan_gen  = 0xFFFFFFFFu;
+
+    /* RADIO > BUILT-IN LORA panel (lora_transport) */
+    lv_obj_t       *lora_state_lbl  = nullptr;
+    lv_obj_t       *lora_chan_lbl   = nullptr;
+    lv_obj_t       *lora_node_lbl   = nullptr;
+    lv_obj_t       *lora_rx_lbl     = nullptr;
+    lv_obj_t       *lora_tx_lbl     = nullptr;
+    lv_obj_t       *lora_preset_lbl = nullptr;
+    lv_obj_t       *lora_slot_lbl   = nullptr;
+    lv_obj_t       *lora_hops_lbl   = nullptr;
+    lv_obj_t       *lora_txsw_lbl   = nullptr;
+    lv_obj_t       *lora_msg_lbl    = nullptr;
+    lv_obj_t       *lora_chan_ta    = nullptr;
+    lv_obj_t       *lora_key_ta     = nullptr;
+    lv_obj_t       *lora_long_ta    = nullptr;
+    lv_obj_t       *lora_short_ta   = nullptr;
+    lv_obj_t       *lora_kb         = nullptr;
+    mesh_lora_cfg_t lora_edit       = {};   /* working copy until APPLY */
 
     /* GPS: no background map -- a plain pannable scatter of node dots,
      * labeled with name + distance, relative to gps_center_lat/lon. */
@@ -364,12 +385,10 @@ void append_messages(void)
 void do_send(void)
 {
     if (!s_ui.chat_input) return;
-    app_snapshot_t snap;
-    app_state_snapshot(&snap);
-    if (snap.state != CONN_READY) return; /* belt-and-suspenders: button is also disabled */
+    if (!mesh_backend_can_send()) return; /* belt-and-suspenders: button is also disabled */
     const char *t = lv_textarea_get_text(s_ui.chat_input);
     if (!t || !t[0]) return;
-    ble_transport_send_text(t); /* transmits and local-echoes into the log */
+    mesh_backend_send_text(t); /* transmits and local-echoes into the log */
     lv_textarea_set_text(s_ui.chat_input, "");
 }
 
@@ -378,7 +397,8 @@ void send_clicked_cb(lv_event_t *) { do_send(); }
 
 void update_send_enabled(const app_snapshot_t *snap)
 {
-    bool ready = (snap->state == CONN_READY);
+    (void)snap;
+    bool ready = mesh_backend_can_send();
     if (s_ui.chat_send_btn) {
         if (ready) lv_obj_remove_state(s_ui.chat_send_btn, LV_STATE_DISABLED);
         else lv_obj_add_state(s_ui.chat_send_btn, LV_STATE_DISABLED);
@@ -445,6 +465,13 @@ void build_chat_view(lv_obj_t *parent)
 
 /* ---- RADIO: device manager / discovery / PIN entry ---- */
 
+void forget_lora_widgets(void)
+{
+    s_ui.lora_state_lbl = s_ui.lora_chan_lbl = s_ui.lora_node_lbl = s_ui.lora_rx_lbl = s_ui.lora_tx_lbl = nullptr;
+    s_ui.lora_preset_lbl = s_ui.lora_slot_lbl = s_ui.lora_hops_lbl = s_ui.lora_txsw_lbl = s_ui.lora_msg_lbl = nullptr;
+    s_ui.lora_chan_ta = s_ui.lora_key_ta = s_ui.lora_long_ta = s_ui.lora_short_ta = s_ui.lora_kb = nullptr;
+}
+
 void mgr_connect_clicked(lv_event_t *e)
 {
     uint32_t i = (uint32_t)(intptr_t)lv_event_get_user_data(e);
@@ -467,12 +494,359 @@ void scan_clicked(lv_event_t *)
     radio_show(RADIO_DISCO);
 }
 
+
+/* ---- RADIO > source switch + BUILT-IN LORA panel ---- */
+
+void source_clicked(lv_event_t *e)
+{
+    mesh_source_t src = (mesh_source_t)(intptr_t)lv_event_get_user_data(e);
+    if (src == mesh_backend_source()) return;
+    mesh_backend_set_source(src);
+    s_ui.last_node_gen = 0xFFFFFFFFu;
+    rebuild_manager();
+}
+
+void source_switch(lv_obj_t *col)
+{
+    lv_obj_t *row = row_box(col, 60);
+    lv_obj_set_style_pad_column(row, 10, 0);
+    deck_label(row, g_font.mono_s, g_pal.label, "SOURCE");
+    mesh_source_t cur = mesh_backend_source();
+    static const char *kText[2] = {"BLUETOOTH", "BUILT-IN LORA"};
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *b = deck_button(row, kText[i], g_font.mono_s);
+        if ((int)cur == i) lv_obj_add_state(b, LV_STATE_CHECKED);
+        lv_obj_add_event_cb(b, source_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
+}
+
+const char *lora_state_text(lora_state_t st)
+{
+    switch (st) {
+        case LORA_ST_POWERING: return "POWERING UP";
+        case LORA_ST_PROBING: return "FINDING PINS";
+        case LORA_ST_READY: return "LISTENING";
+        case LORA_ST_NO_MODULE: return "NO MODULE";
+        case LORA_ST_FAULT: return "FAULT";
+        default: return "OFF";
+    }
+}
+
+/* Live bits of the panel; called on build and from the 500 ms timer. */
+void lora_refresh(void)
+{
+    if (!s_ui.lora_state_lbl) return;
+    lora_transport_info_t in;
+    lora_transport_info(&in);
+    const lora_status_t &r = in.radio;
+    char line[160];
+
+    snprintf(line, sizeof(line), "%s  %s", lora_state_text(r.state), r.detail);
+    lv_label_set_text(s_ui.lora_state_lbl, line);
+    lv_obj_set_style_text_color(s_ui.lora_state_lbl,
+                                r.state == LORA_ST_READY                                    ? g_pal.ok
+                                : (r.state == LORA_ST_NO_MODULE || r.state == LORA_ST_FAULT) ? g_pal.danger
+                                                                                             : g_pal.warn,
+                                0);
+
+    const lora_preset_t *p = lora_preset_by_id((uint8_t)s_ui.lora_edit.preset);
+    double mhz = p ? lora_us_freq_mhz(p, in.slot) : 0;
+    snprintf(line, sizeof(line), "%s  ch \"%s\"  slot %lu  %.3f MHz  hash %02X", in.preset, in.channel,
+             (unsigned long)in.slot, r.freq_mhz ? r.freq_mhz : mhz, in.hash);
+    lv_label_set_text(s_ui.lora_chan_lbl, line);
+
+    char pins[40];
+    if (r.pin_nss >= 0) {
+        if (r.pin_busy >= 0) snprintf(pins, sizeof(pins), "NSS G%d BUSY G%d", r.pin_nss, r.pin_busy);
+        else snprintf(pins, sizeof(pins), "NSS G%d BUSY none", r.pin_nss);
+    } else {
+        snprintf(pins, sizeof(pins), "pins not found yet");
+    }
+    snprintf(line, sizeof(line), "node !%08lx   %s", (unsigned long)in.my_num, pins);
+    lv_label_set_text(s_ui.lora_node_lbl, line);
+
+    char last[48] = "";
+    if (r.last_rx_us) {
+        char age[12];
+        fmt_age(esp_timer_get_time() - r.last_rx_us, age, sizeof(age));
+        snprintf(last, sizeof(last), "  last %.0f dBm / %.1f dB %s", r.last_rssi, r.last_snr, age);
+    }
+    snprintf(line, sizeof(line), "RX %lu  ok %lu  other ch %lu  bad %lu  dup %lu  noise %.0f dBm%s",
+             (unsigned long)r.rx_frames, (unsigned long)in.decoded, (unsigned long)in.other_channel,
+             (unsigned long)(r.rx_errors + in.undecodable), (unsigned long)in.duplicates, r.noise_dbm, last);
+    lv_label_set_text(s_ui.lora_rx_lbl, line);
+
+    snprintf(line, sizeof(line), "TX %s  text %lu  nodeinfo %lu  failed %lu", in.tx_enabled ? "on" : "off",
+             (unsigned long)in.sent_text, (unsigned long)in.sent_nodeinfo, (unsigned long)r.tx_errors);
+    lv_label_set_text(s_ui.lora_tx_lbl, line);
+}
+
+/* Labels that mirror the working copy (lora_edit). */
+void lora_edit_labels(void)
+{
+    const mesh_lora_cfg_t &c = s_ui.lora_edit;
+    const lora_preset_t   *p = lora_preset_by_id(c.preset);
+    if (s_ui.lora_preset_lbl) lv_label_set_text(s_ui.lora_preset_lbl, p ? p->name : "?");
+    if (s_ui.lora_slot_lbl && p) {
+        char t[40];
+        uint32_t def = lora_us_default_slot(p, c.channel);
+        uint32_t slot = c.slot ? c.slot : def;
+        if (c.slot) snprintf(t, sizeof(t), "%lu  %.3f MHz", (unsigned long)slot, lora_us_freq_mhz(p, slot));
+        else snprintf(t, sizeof(t), "AUTO %lu  %.3f MHz", (unsigned long)def, lora_us_freq_mhz(p, def));
+        lv_label_set_text(s_ui.lora_slot_lbl, t);
+    }
+    if (s_ui.lora_hops_lbl) {
+        char t[8];
+        snprintf(t, sizeof(t), "%u", c.hop_limit);
+        lv_label_set_text(s_ui.lora_hops_lbl, t);
+    }
+    if (s_ui.lora_txsw_lbl) {
+        lv_label_set_text(s_ui.lora_txsw_lbl, c.tx_enabled ? "TRANSMIT: ON" : "TRANSMIT: OFF");
+        lv_obj_set_style_text_color(s_ui.lora_txsw_lbl, c.tx_enabled ? g_pal.ok : g_pal.text, 0);
+    }
+}
+
+void lora_preset_step(lv_event_t *e)
+{
+    int dir = (int)(intptr_t)lv_event_get_user_data(e);
+    int n = lora_preset_count(), cur = 0;
+    for (int i = 0; i < n; i++)
+        if (lora_preset_at(i)->id == s_ui.lora_edit.preset) cur = i;
+    cur = (cur + dir + n) % n;
+    s_ui.lora_edit.preset = lora_preset_at(cur)->id;
+    const lora_preset_t *p = lora_preset_at(cur);
+    if (s_ui.lora_edit.slot > lora_us_slot_count(p)) s_ui.lora_edit.slot = 0;
+    lora_edit_labels();
+}
+
+void lora_slot_step(lv_event_t *e)
+{
+    int dir = (int)(intptr_t)lv_event_get_user_data(e);
+    const lora_preset_t *p = lora_preset_by_id(s_ui.lora_edit.preset);
+    int max = p ? (int)lora_us_slot_count(p) : 104;
+    int v = (int)s_ui.lora_edit.slot + dir; /* 0 = AUTO, below 1 */
+    if (v < 0) v = max;
+    if (v > max) v = 0;
+    s_ui.lora_edit.slot = (uint16_t)v;
+    lora_edit_labels();
+}
+
+void lora_hops_step(lv_event_t *e)
+{
+    int dir = (int)(intptr_t)lv_event_get_user_data(e);
+    int v = s_ui.lora_edit.hop_limit + dir;
+    if (v < 1) v = 1;
+    if (v > 7) v = 7;
+    s_ui.lora_edit.hop_limit = (uint8_t)v;
+    lora_edit_labels();
+}
+
+/* Transmit is a safety switch (antenna!), so it takes effect at once. */
+void lora_tx_toggle(lv_event_t *)
+{
+    mesh_lora_cfg_t saved;
+    settings_get_lora(&saved);
+    saved.tx_enabled         = saved.tx_enabled ? 0 : 1;
+    s_ui.lora_edit.tx_enabled = saved.tx_enabled;
+    settings_set_lora(&saved);
+    lora_transport_apply();
+    lora_edit_labels();
+}
+
+void lora_msg(lv_color_t c, const char *text)
+{
+    if (!s_ui.lora_msg_lbl) return;
+    lv_label_set_text(s_ui.lora_msg_lbl, text);
+    lv_obj_set_style_text_color(s_ui.lora_msg_lbl, c, 0);
+}
+
+void lora_apply_clicked(lv_event_t *)
+{
+    mesh_lora_cfg_t c = s_ui.lora_edit;
+
+    const char *key = lv_textarea_get_text(s_ui.lora_key_ta);
+    uint8_t     psk[33];
+    int         n = lora_base64_decode(key ? key : "", psk, sizeof(psk));
+    if (n < 0 || !(n == 0 || n == 1 || n == 16 || n == 32)) {
+        lora_msg(g_pal.danger, "KEY must be base64 of 1, 16 or 32 bytes (AQ== is the default)");
+        return;
+    }
+    memset(c.psk, 0, sizeof(c.psk));
+    memcpy(c.psk, psk, (size_t)n);
+    c.psk_len = (uint8_t)n;
+
+    snprintf(c.channel, sizeof(c.channel), "%s", lv_textarea_get_text(s_ui.lora_chan_ta));
+    snprintf(c.long_name, sizeof(c.long_name), "%s", lv_textarea_get_text(s_ui.lora_long_ta));
+    snprintf(c.short_name, sizeof(c.short_name), "%s", lv_textarea_get_text(s_ui.lora_short_ta));
+
+    /* Fields the panel does not edit come from what is saved now. */
+    mesh_lora_cfg_t saved;
+    settings_get_lora(&saved);
+    c.source     = saved.source;
+    c.tx_enabled = saved.tx_enabled;
+    c.pin_nss    = saved.pin_nss;
+    c.pin_busy   = saved.pin_busy;
+    settings_set_lora(&c);
+    s_ui.lora_edit = c;
+    lora_transport_apply();
+    lora_edit_labels();
+    lora_msg(g_pal.ok, "Applied.");
+}
+
+void lora_fill_fields(void)
+{
+    const mesh_lora_cfg_t &c = s_ui.lora_edit;
+    char b64[48] = "";
+    lora_base64_encode(c.psk, c.psk_len, b64, sizeof(b64));
+    lv_textarea_set_text(s_ui.lora_chan_ta, c.channel);
+    lv_textarea_set_text(s_ui.lora_key_ta, b64);
+    lv_textarea_set_text(s_ui.lora_long_ta, c.long_name);
+    lv_textarea_set_text(s_ui.lora_short_ta, c.short_name);
+    lora_edit_labels();
+}
+
+void lora_defaults_clicked(lv_event_t *)
+{
+    mesh_lora_cfg_t d;
+    settings_lora_defaults(&d);
+    d.tx_enabled  = s_ui.lora_edit.tx_enabled;
+    memcpy(d.long_name, s_ui.lora_edit.long_name, sizeof(d.long_name));
+    memcpy(d.short_name, s_ui.lora_edit.short_name, sizeof(d.short_name));
+    s_ui.lora_edit = d;
+    lora_fill_fields();
+    lora_msg(g_pal.label, "NYC MS48 values filled in. APPLY to use them.");
+}
+
+void lora_ta_focused(lv_event_t *e)
+{
+    if (s_ui.lora_kb) {
+        lv_keyboard_set_textarea(s_ui.lora_kb, lv_event_get_target_obj(e));
+        lv_obj_remove_flag(s_ui.lora_kb, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void lora_kb_done(lv_event_t *)
+{
+    if (s_ui.lora_kb) lv_obj_add_flag(s_ui.lora_kb, LV_OBJ_FLAG_HIDDEN);
+}
+
+lv_obj_t *lora_field(lv_obj_t *parent, const char *caption, const char *hint, int max, int32_t width)
+{
+    lv_obj_t *row = row_box(parent, 56);
+    lv_obj_set_style_pad_column(row, 10, 0);
+    lv_obj_t *cap = deck_label(row, g_font.mono_s, g_pal.label, caption);
+    lv_obj_set_width(cap, 150);
+    lv_obj_t *ta = lv_textarea_create(row);
+    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_placeholder_text(ta, hint);
+    lv_textarea_set_max_length(ta, (uint32_t)max);
+    lv_obj_set_width(ta, width);
+    lv_obj_set_height(ta, 48);
+    lv_obj_set_style_text_font(ta, g_font.mono_m, 0);
+    lv_obj_set_style_text_color(ta, g_pal.text, 0);
+    lv_obj_set_style_bg_color(ta, g_pal.panel, 0);
+    lv_obj_set_style_border_color(ta, g_pal.line, 0);
+    lv_group_add_obj(deck_input_group(), ta);
+    lv_obj_add_event_cb(ta, lora_ta_focused, LV_EVENT_FOCUSED, nullptr);
+    return ta;
+}
+
+/* A caption, a [<] value [>] stepper. Returns the value label. */
+lv_obj_t *lora_stepper(lv_obj_t *parent, const char *caption, lv_event_cb_t cb, const char *dec, const char *inc)
+{
+    lv_obj_t *row = row_box(parent, 60);
+    lv_obj_set_style_pad_column(row, 10, 0);
+    lv_obj_t *cap = deck_label(row, g_font.mono_s, g_pal.label, caption);
+    lv_obj_set_width(cap, 150);
+    lv_obj_t *minus = deck_button(row, dec, g_font.mono_m);
+    lv_obj_add_event_cb(minus, cb, LV_EVENT_CLICKED, (void *)(intptr_t)-1);
+    lv_obj_t *val = deck_label(row, g_font.mono_m, g_pal.text, "");
+    lv_obj_set_width(val, 260);
+    lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_t *plus = deck_button(row, inc, g_font.mono_m);
+    lv_obj_add_event_cb(plus, cb, LV_EVENT_CLICKED, (void *)(intptr_t)1);
+    return val;
+}
+
+lv_obj_t *wrap_label(lv_obj_t *parent, const lv_font_t *font, lv_color_t c)
+{
+    lv_obj_t *l = deck_label(parent, font, c, "");
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    return l;
+}
+
+void build_lora_panel(lv_obj_t *col)
+{
+    settings_get_lora(&s_ui.lora_edit);
+
+    lv_obj_t *scroll = deck_box(col);
+    lv_obj_set_width(scroll, LV_PCT(100));
+    lv_obj_set_flex_grow(scroll, 1);
+    lv_obj_set_flex_flow(scroll, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(scroll, 6, 0);
+    /* see the chat list: deck_box() strips CLICKABLE, which touch scrolling needs */
+    lv_obj_add_flag(scroll, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+    lv_obj_set_scroll_dir(scroll, LV_DIR_VER);
+
+    deck_section(scroll, "BUILT-IN LORA  (M-BUS LORA-1262)");
+    s_ui.lora_state_lbl = wrap_label(scroll, g_font.mono_m, g_pal.warn);
+    s_ui.lora_chan_lbl  = wrap_label(scroll, g_font.mono_s, g_pal.text);
+    s_ui.lora_node_lbl  = wrap_label(scroll, g_font.mono_s, g_pal.dim);
+    s_ui.lora_rx_lbl    = wrap_label(scroll, g_font.mono_s, g_pal.dim);
+    s_ui.lora_tx_lbl    = wrap_label(scroll, g_font.mono_s, g_pal.dim);
+
+    lv_obj_t *txrow = row_box(scroll, 64);
+    lv_obj_set_style_pad_column(txrow, 12, 0);
+    lv_obj_t *txb = deck_button(txrow, "TRANSMIT: OFF", g_font.mono_m);
+    lv_obj_add_event_cb(txb, lora_tx_toggle, LV_EVENT_CLICKED, nullptr);
+    s_ui.lora_txsw_lbl = lv_obj_get_child(txb, 0);
+    lv_obj_t *warn = deck_label(txrow, g_font.mono_s, g_pal.warn, "Screw the antenna on before transmitting.");
+    lv_obj_set_flex_grow(warn, 1);
+    lv_label_set_long_mode(warn, LV_LABEL_LONG_MODE_WRAP);
+
+    deck_section(scroll, "CHANNEL");
+    s_ui.lora_preset_lbl = lora_stepper(scroll, "PRESET", lora_preset_step, "<", ">");
+    s_ui.lora_slot_lbl   = lora_stepper(scroll, "SLOT", lora_slot_step, "-", "+");
+    s_ui.lora_chan_ta    = lora_field(scroll, "NAME", "blank = preset name", 11, 300);
+    s_ui.lora_key_ta     = lora_field(scroll, "KEY", "base64, AQ== = default", 44, 560);
+    s_ui.lora_hops_lbl   = lora_stepper(scroll, "HOP LIMIT", lora_hops_step, "-", "+");
+
+    deck_section(scroll, "THIS NODE");
+    s_ui.lora_long_ta  = lora_field(scroll, "LONG NAME", "blank = DECK//OS xxxx", 39, 420);
+    s_ui.lora_short_ta = lora_field(scroll, "SHORT NAME", "4 chars", 4, 140);
+
+    lv_obj_t *btns = row_box(scroll, 72);
+    lv_obj_set_style_pad_column(btns, 12, 0);
+    lv_obj_t *apply = deck_button(btns, "APPLY", g_font.disp_s);
+    lv_obj_add_event_cb(apply, lora_apply_clicked, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t *defs = deck_button(btns, "MS48 DEFAULTS", g_font.mono_s);
+    lv_obj_add_event_cb(defs, lora_defaults_clicked, LV_EVENT_CLICKED, nullptr);
+    s_ui.lora_msg_lbl = wrap_label(scroll, g_font.mono_s, g_pal.label);
+    lora_msg(g_pal.label, "Receives everything on this channel. Role CLIENT_MUTE: never relays.");
+
+    /* Touch-only (no keyboard attached): an on-screen one, shown for whichever field has focus. */
+    if (!hal_kbd_present()) {
+        lv_obj_t *kb = lv_keyboard_create(col);
+        lv_obj_set_size(kb, LV_PCT(100), LV_PCT(40));
+        lv_group_remove_obj(kb);
+        lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_event_cb(kb, lora_kb_done, LV_EVENT_READY, nullptr);
+        lv_obj_add_event_cb(kb, lora_kb_done, LV_EVENT_CANCEL, nullptr);
+        s_ui.lora_kb = kb;
+    }
+
+    lora_fill_fields();
+    lora_refresh();
+}
+
 void rebuild_manager(void)
 {
     if (!s_ui.radio_root) return;
     s_ui.radio_sub = RADIO_MANAGER;
     lv_obj_clean(s_ui.radio_root);
     s_ui.mgr_status_lbl = nullptr;
+    forget_lora_widgets();
 
     s_ui.saved_n = settings_get_saved(s_saved_buf, SETTINGS_MAX_SAVED);
     saved_device_t active;
@@ -480,6 +854,11 @@ void rebuild_manager(void)
 
     lv_obj_t *col = col_box(s_ui.radio_root);
     lv_obj_set_height(col, LV_PCT(100));
+    source_switch(col);
+    if (mesh_backend_source() == MESH_SRC_LORA) {
+        build_lora_panel(col);
+        return;
+    }
     deck_section(col, "SAVED RADIOS");
     s_ui.mgr_status_lbl = deck_label(col, g_font.mono_s, g_pal.dim, "");
 
@@ -560,6 +939,7 @@ void rebuild_discovery(void)
     s_ui.radio_sub = RADIO_DISCO;
     lv_obj_clean(s_ui.radio_root);
     s_ui.mgr_status_lbl = nullptr;
+    forget_lora_widgets();
 
     s_ui.scan_n         = app_state_copy_scan(s_scan_buf, APP_MAX_SCAN);
     s_ui.last_scan_gen   = app_state_scan_gen();
@@ -635,6 +1015,7 @@ void build_pin(void)
     s_ui.radio_sub = RADIO_PIN;
     lv_obj_clean(s_ui.radio_root);
     s_ui.mgr_status_lbl = nullptr;
+    forget_lora_widgets();
 
     lv_obj_t *col = col_box(s_ui.radio_root);
     lv_obj_set_height(col, LV_PCT(100));
@@ -709,6 +1090,7 @@ void radio_refresh(const app_snapshot_t *snap)
             s_ui.nodes_list = s_ui.nodes_count_lbl = nullptr;
             s_ui.chat_list = s_ui.chat_input = s_ui.chat_send_btn = s_ui.chat_kb = nullptr;
             s_ui.radio_root = s_ui.mgr_status_lbl = s_ui.pin_ta = s_ui.pin_kb = nullptr;
+            forget_lora_widgets();
             s_ui.gps_root = s_ui.gps_mark = nullptr;
             s_ui.gps_centered_once = false;
             ensure_radio_root();
@@ -722,7 +1104,9 @@ void radio_refresh(const app_snapshot_t *snap)
     }
 
     if (s_ui.view != VIEW_RADIO) return;
-    if (s_ui.radio_sub == RADIO_MANAGER && s_ui.mgr_status_lbl) {
+    if (s_ui.radio_sub == RADIO_MANAGER && s_ui.lora_state_lbl) {
+        lora_refresh();
+    } else if (s_ui.radio_sub == RADIO_MANAGER && s_ui.mgr_status_lbl) {
         char line[64];
         if (snap->state == CONN_READY) snprintf(line, sizeof(line), "CONNECTED: %s", snap->my_long);
         else if (snap->state == CONN_NO_DEVICE) snprintf(line, sizeof(line), "NO DEVICE");
@@ -1108,6 +1492,7 @@ void clear_body_children(void)
     s_ui.nodes_list = s_ui.nodes_count_lbl = nullptr;
     s_ui.chat_list = s_ui.chat_input = s_ui.chat_send_btn = s_ui.chat_kb = nullptr;
     s_ui.radio_root = s_ui.mgr_status_lbl = s_ui.pin_ta = s_ui.pin_kb = nullptr;
+    forget_lora_widgets();
     s_ui.gps_root = s_ui.gps_mark = nullptr;
     s_ui.gps_centered_once = false;
 }

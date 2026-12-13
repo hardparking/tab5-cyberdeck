@@ -146,6 +146,13 @@ target_include_directories(ls_test PRIVATE ${ROOT}/components/deck_sync/include)
 target_link_libraries(ls_test PRIVATE mbedcrypto m)
 add_test(NAME livesync_hash_crypto COMMAND ls_test)
 
+# Meshtastic over-the-air rules for MESH's built-in LoRa radio (pure C + mbedTLS AES).
+add_executable(mesh_ota_test mesh_ota_test.c ${ROOT}/apps/app_mesh/lora/lora_ota.c)
+target_include_directories(mesh_ota_test PRIVATE ${ROOT}/apps/app_mesh/lora)
+target_compile_options(mesh_ota_test PRIVATE -Wall -Wextra)
+target_link_libraries(mesh_ota_test PRIVATE mbedcrypto m)
+add_test(NAME mesh_ota COMMAND mesh_ota_test)
+
 add_executable(apps_test apps_test.c ${ROOT}/components/deck_core/deck_app.c ${ROOT}/components/deck_core/deck_hint.c ${ROOT}/components/deck_core/deck_home.c)
 target_include_directories(apps_test PRIVATE ${ROOT}/components/deck_core/include ${ROOT}/components/deck_hal/include)
 target_compile_options(apps_test PRIVATE -Wall -Wextra)

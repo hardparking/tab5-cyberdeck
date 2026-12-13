@@ -22,12 +22,14 @@ namespace {
 const char* TAG = "settings";
 const char* KEY_SAVED  = "mesh_saved";
 const char* KEY_ACTIVE = "mesh_active";
+const char* KEY_LORA   = "mesh_lora";
 
 bool           s_inited    = false;
 saved_device_t s_saved[SETTINGS_MAX_SAVED];
 uint32_t       s_saved_n   = 0;
 saved_device_t s_active;
 bool           s_active_ok = false;
+mesh_lora_cfg_t s_lora;
 
 bool addr_eq(const uint8_t a[6], const uint8_t b[6]) { return memcmp(a, b, 6) == 0; }
 
@@ -62,6 +64,12 @@ void settings_init(void)
         s_active_ok = true;
     } else {
         s_active_ok = false;
+    }
+
+    len = sizeof(s_lora);
+    if (!(hal_cfg_get_blob(KEY_LORA, &s_lora, &len) && len == sizeof(s_lora) &&
+          s_lora.version == MESH_LORA_CFG_VERSION)) {
+        settings_lora_defaults(&s_lora);
     }
 
     ESP_LOGI(TAG, "loaded: %lu saved, active=%s",
@@ -119,4 +127,35 @@ void settings_forget(const uint8_t addr[6])
     }
     if (s_active_ok && addr_eq(s_active.addr, addr)) s_active_ok = false;
     persist();
+}
+
+void settings_lora_defaults(mesh_lora_cfg_t* out)
+{
+    memset(out, 0, sizeof(*out));
+    out->version    = MESH_LORA_CFG_VERSION;
+    out->source     = MESH_SRC_BLE;
+    out->preset     = 3;   /* MEDIUM_SLOW */
+    out->hop_limit  = 7;
+    out->slot       = 48;
+    out->tx_enabled = 0;
+    out->tx_power   = 22;
+    out->psk[0]     = 1;   /* AQ== */
+    out->psk_len    = 1;
+    out->pin_nss    = -1;
+    out->pin_busy   = -1;
+}
+
+void settings_get_lora(mesh_lora_cfg_t* out)
+{
+    if (!s_inited) settings_init();
+    *out = s_lora;
+}
+
+void settings_set_lora(const mesh_lora_cfg_t* cfg)
+{
+    if (!s_inited) settings_init();
+    if (memcmp(&s_lora, cfg, sizeof(s_lora)) == 0) return;
+    s_lora         = *cfg;
+    s_lora.version = MESH_LORA_CFG_VERSION;
+    hal_cfg_set_blob(KEY_LORA, &s_lora, sizeof(s_lora));
 }

@@ -11,6 +11,9 @@
 
 #include "pb_decode.h"
 #include "pb_encode.h"
+#include <stdio.h>
+
+#include "meshtastic/config.pb.h"
 #include "meshtastic/mesh.pb.h"
 #include "meshtastic/portnums.pb.h"
 #include "meshtastic/telemetry.pb.h"
@@ -170,4 +173,111 @@ bool mesh_decode_fromradio(const uint8_t* data, uint16_t len, mesh_event_t* ev)
         break;
     }
     return true;
+}
+
+/* ---- over the air ---- */
+
+bool mesh_decode_data(const uint8_t* data, size_t len, uint32_t from, mesh_event_t* ev, int* portnum_out)
+{
+    memset(ev, 0, sizeof(*ev));
+
+    meshtastic_Data d = meshtastic_Data_init_zero;
+    pb_istream_t is = pb_istream_from_buffer(data, len);
+    if (!pb_decode(&is, meshtastic_Data_fields, &d) || d.portnum == meshtastic_PortNum_UNKNOWN_APP) {
+        ev->kind = MESH_EV_DECODE_FAIL;
+        return false;
+    }
+    if (portnum_out) *portnum_out = (int)d.portnum;
+
+    switch (d.portnum) {
+    case meshtastic_PortNum_TEXT_MESSAGE_APP: {
+        ev->kind        = MESH_EV_TEXT;
+        ev->u.text.from = from;
+        size_t n = d.payload.size;
+        if (n > sizeof(ev->u.text.text) - 1) n = sizeof(ev->u.text.text) - 1;
+        memcpy(ev->u.text.text, d.payload.bytes, n);
+        ev->u.text.text[n] = 0;
+        break;
+    }
+    case meshtastic_PortNum_POSITION_APP: {
+        meshtastic_Position p = meshtastic_Position_init_zero;
+        pb_istream_t ps = pb_istream_from_buffer(d.payload.bytes, d.payload.size);
+        if (pb_decode(&ps, meshtastic_Position_fields, &p)) {
+            ev->kind            = MESH_EV_POSITION;
+            ev->u.position.from = from;
+            map_position(&p, &ev->u.position.pos);
+        } else {
+            ev->kind = MESH_EV_OTHER;
+        }
+        break;
+    }
+    case meshtastic_PortNum_TELEMETRY_APP: {
+        meshtastic_Telemetry t = meshtastic_Telemetry_init_zero;
+        pb_istream_t ts = pb_istream_from_buffer(d.payload.bytes, d.payload.size);
+        if (pb_decode(&ts, meshtastic_Telemetry_fields, &t) &&
+            t.which_variant == meshtastic_Telemetry_device_metrics_tag) {
+            ev->kind             = MESH_EV_TELEMETRY;
+            ev->u.telemetry.from = from;
+            map_metrics(&t.variant.device_metrics, &ev->u.telemetry.metrics);
+        } else {
+            ev->kind = MESH_EV_OTHER;
+        }
+        break;
+    }
+    case meshtastic_PortNum_NODEINFO_APP: {
+        meshtastic_User u = meshtastic_User_init_zero;
+        pb_istream_t us = pb_istream_from_buffer(d.payload.bytes, d.payload.size);
+        if (pb_decode(&us, meshtastic_User_fields, &u)) {
+            ev->kind              = MESH_EV_NODE_INFO;
+            ev->u.node.num        = from;
+            ev->u.node.has_user   = true;
+            copy_str(ev->u.node.long_name, sizeof(ev->u.node.long_name), u.long_name);
+            copy_str(ev->u.node.short_name, sizeof(ev->u.node.short_name), u.short_name);
+        } else {
+            ev->kind = MESH_EV_OTHER;
+        }
+        break;
+    }
+    default:
+        ev->kind      = MESH_EV_OTHER;
+        ev->u.variant = (int)d.portnum;
+        break;
+    }
+    return true;
+}
+
+size_t mesh_encode_data_text(const char* text, uint8_t* buf, size_t cap)
+{
+    meshtastic_Data d = meshtastic_Data_init_zero;
+    d.portnum = meshtastic_PortNum_TEXT_MESSAGE_APP;
+    size_t n = strlen(text);
+    if (n > sizeof(d.payload.bytes)) n = sizeof(d.payload.bytes);
+    memcpy(d.payload.bytes, text, n);
+    d.payload.size = (pb_size_t)n;
+
+    pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
+    if (!pb_encode(&os, meshtastic_Data_fields, &d)) return 0;
+    return os.bytes_written;
+}
+
+size_t mesh_encode_data_user(uint32_t num, const char* long_name, const char* short_name,
+                             bool want_response, uint8_t* buf, size_t cap)
+{
+    meshtastic_User u = meshtastic_User_init_zero;
+    snprintf(u.id, sizeof(u.id), "!%08lx", (unsigned long)num);
+    copy_str(u.long_name, sizeof(u.long_name), long_name);
+    copy_str(u.short_name, sizeof(u.short_name), short_name);
+    u.hw_model = meshtastic_HardwareModel_PRIVATE_HW;
+    u.role     = meshtastic_Config_DeviceConfig_Role_CLIENT_MUTE;
+
+    meshtastic_Data d = meshtastic_Data_init_zero;
+    d.portnum       = meshtastic_PortNum_NODEINFO_APP;
+    d.want_response = want_response;
+    pb_ostream_t us = pb_ostream_from_buffer(d.payload.bytes, sizeof(d.payload.bytes));
+    if (!pb_encode(&us, meshtastic_User_fields, &u)) return 0;
+    d.payload.size = (pb_size_t)us.bytes_written;
+
+    pb_ostream_t os = pb_ostream_from_buffer(buf, cap);
+    if (!pb_encode(&os, meshtastic_Data_fields, &d)) return 0;
+    return os.bytes_written;
 }
