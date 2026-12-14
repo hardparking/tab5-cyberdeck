@@ -3,7 +3,9 @@
 Cyberdeck firmware for the **M5Stack Tab5** (ESP32-P4, 5" 1280x720) with the
 official **Tab5 Keyboard**. A touch-first, keyboard-friendly launcher with a
 cyberpunk HUD, hosting modules for SSH and Ollama chat, markdown notes, a calculator,
-weather, a music player and a file manager with a LAN portal.
+weather, a music player, a Meshtastic mesh client and a file manager with a LAN
+portal. A printable strap ties the Tab5 and keyboard together
+([hardware/tab5-strap](hardware/tab5-strap)).
 
 ![Home](docs/screenshots/home.png)
 
@@ -11,18 +13,40 @@ weather, a music player and a file manager with a LAN portal.
 |---|---|---|
 | ![Boot](docs/screenshots/boot.png) | ![Settings](docs/screenshots/system.png) | ![Offline module](docs/screenshots/module_offline.png) |
 
-## Status: v1.5.0
+## Status: v1.6.0 (beta)
 
-Seven modules: TERMINAL (SSH and Ollama chat), NOTES (markdown), CALC, WEATHER, PLAYER
-(music), FILES (file manager and LAN portal) and SETTINGS. It updates itself over
-Wi-Fi with signed builds and tells you when a new one is out.
+Nine modules: TERMINAL (SSH and Ollama chat), NOTES (markdown), CALC, FILES
+(file manager and LAN portal) and SETTINGS on the home screen, and WEATHER,
+PLAYER (music), NET TOOLS and MESH under APPS. It updates itself over Wi-Fi
+with signed builds and tells you when a new one is out.
 
-**App toggles and a cleaner home.** The home screen is a live
+**MESH** (`Alt+E`, switch it on in SETTINGS > APPLICATIONS) puts the deck on a
+[Meshtastic](https://meshtastic.org) mesh. It has four tabs: NODES (every node
+heard, with signal, hops and last heard), CHAT (the primary channel's text),
+RADIO and GPS (nodes that report a position, as a pannable plot with distances
+from you). RADIO picks the source:
+
+- **BLUETOOTH** pairs with a Meshtastic radio over BLE through the Tab5's
+  onboard ESP32-C6 (PIN entry, saved, reconnects on boot), alongside Wi-Fi.
+- **BUILT-IN LORA** uses an M5Stack Module13.2 LoRa-1262 (SX1262) on the
+  Tab5's rear M-Bus: the deck is its own node, with no phone or radio
+  needed. It speaks the Meshtastic over-the-air format directly (US presets,
+  default MediumSlow slot 48, channel name and key editable) as a CLIENT_MUTE
+  node that never relays. Transmit is off until you switch it on. The module's
+  DIP-switch pins are found by probing; see [Hardware](#hardware).
+
+**Also in v1.6:** AUTO-ROTATE (tilt the deck and every screen follows,
+portrait or landscape; attaching the keyboard snaps back to landscape), NET
+TOOLS as an app of its own, and a USB serial console (`wifi <ssid>
+<password>`, `forget`, `status`) for getting back online with no screen or
+keyboard. SENTINEL and RF Sentinel board support are gone.
+
+**v1.5: app toggles and a cleaner home.** The home screen is a live
 panel plus six fixed tiles: TERMINAL, NOTES, SETTINGS, CALC, FILES and APPS.
 Tiles carry only an icon, a name and their `Alt+letter`. The panel shows live
 sections from apps that have one (WEATHER today; tap a section to open the
-app). APPS holds the optional apps (WEATHER, PLAYER, NET TOOLS), each in a
-fixed slot. SETTINGS has an **APPLICATIONS** tab
+app). APPS holds the optional apps (WEATHER, PLAYER, NET TOOLS, and MESH since
+v1.6), each in a fixed slot. SETTINGS has an **APPLICATIONS** tab
 with a switch per optional app: a switched-off app is greyed in APPS, does no
 background work and ignores its shortcut; tapping its tile opens the switch.
 The first greyed tile carries a quiet "enable in settings" hint. The live panel
@@ -252,6 +276,22 @@ See [ROADMAP.md](ROADMAP.md) for v0.2 onward.
 
 Everything is also reachable by touch: tiles, panel sections, the HOME button in the top left (it always goes to the home screen) and on-screen controls.
 
+## Hardware
+
+**Keyboard strap.** The Tab5 Keyboard's connector alone lets the joint flex. A
+printed bar across the back screws into the keyboard's two brass inserts and
+the Tab5's bottom row of three: [hardware/tab5-strap](hardware/tab5-strap) has
+the STL, a sliced Bambu Lab X1C / ASA project and the parametric source.
+Five M3x8 screws, about 7 g of ASA, nothing added to the front.
+
+![The strap](hardware/tab5-strap/tab5_strap.png)
+
+**LoRa for MESH.** The M5Stack Module13.2 LoRa-1262 (M149, 850-930 MHz) goes on
+the rear M-Bus. MESH probes the DIP-selectable pins at start (NSS G4/G2/G47/G35,
+BUSY G17/G45/G3/G48), so any supported setting works; tested with NSS G35 and
+BUSY G3 (SW1-1, SW1-5 and SW3-2 on). The antenna jack is RP-SMA: in the US use a
+915 MHz antenna, not the 868 MHz one some kits ship with.
+
 ## Install from the browser
 
 [**hardparking.github.io/tab5-cyberdeck**](https://hardparking.github.io/tab5-cyberdeck/): plug the
@@ -383,6 +423,7 @@ components/
 apps/                 one component per module (app_sys is the template for real ones)
 assets/fonts/         Orbitron, Share Tech Mono, MDI icon subset (tools/subset_icons.sh)
 sim/                  SDL2 desktop simulator and fake HAL
+hardware/             printable parts (tab5-strap: the keyboard strap)
 ```
 
 ### Writing a module
