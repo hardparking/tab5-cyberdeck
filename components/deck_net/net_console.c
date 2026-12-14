@@ -3,16 +3,18 @@
  * port the boot log already prints to): configure Wi-Fi from a host
  * computer without touching the screen or keyboard.
  *
- *   wifi <ssid> <password>   save and join; password is the rest of the
- *                            line (may itself contain spaces), empty for
- *                            an open network
- *   forget                   forget the saved network
+ *   wifi <ssid> <password>   join, and add to the saved networks; password
+ *                            is the rest of the line (may itself contain
+ *                            spaces), empty for an open network
+ *   forget                   stop joining the current network at boot (it
+ *                            stays in SETTINGS > NETWORKS)
  *   status                   the current state, network and address
  *
  * One line, Enter-terminated. Nothing here is a security boundary: anyone
  * with the USB cable already has the deck.
  */
 #include "deck_net.h"
+#include "deck_hal.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -50,12 +52,18 @@ static void console_task(void *arg)
                 while (*pass == ' ') pass++;
             }
             if (*ssid) {
+                /* net_connect edits the saved list, which SETTINGS also edits
+                 * on the LVGL task: hold the LVGL lock so the two never race. */
+                hal_lvgl_lock(0);
                 net_connect(ssid, pass);
+                hal_lvgl_unlock();
                 printf("console: joining %s\n", ssid);
             }
         } else if (!strcmp(p, "forget")) {
+            hal_lvgl_lock(0);
             net_forget();
-            printf("console: forgot the saved network\n");
+            hal_lvgl_unlock();
+            printf("console: forgot the current network (still in SETTINGS > NETWORKS)\n");
         } else if (!strcmp(p, "status")) {
             printf("console: %s  %s  %s\n", net_state_name(net_state()), net_ssid(), net_ip());
         } else if (*p) {

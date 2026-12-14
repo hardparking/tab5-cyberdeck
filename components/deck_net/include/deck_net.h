@@ -51,7 +51,8 @@ void net_forget(void);
 
 /* Saved networks: every SSID the deck has joined, with its password, kept
  * in NVS across boots. net_forget() only stops joining the active network;
- * the saved entry stays. Settings edits this list. Call from the LVGL task. */
+ * the saved entry stays. Settings edits this list. Call from the LVGL task,
+ * or with hal_lvgl_lock() held. */
 #define NET_SAVED_MAX 16
 #define NET_SSID_MAX  32 /* 802.11 limit, not counting the NUL */
 #define NET_PASS_MAX  63 /* WPA2/3 passphrase limit; "" for open networks */
