@@ -32,11 +32,8 @@ typedef struct {
     lv_obj_t *roll[5];
     lv_timer_t *timer;
 
-    lv_obj_t *net_state;
-    lv_obj_t *net_ssid;
-    lv_obj_t *net_ip;
-    lv_obj_t *net_signal;
-    lv_obj_t *join_btn;
+    lv_obj_t *net_state; /* NETWORKS tab: connection state, then SSID / IP / signal */
+    lv_obj_t *net_info;
     lv_obj_t *gw_status;
     lv_obj_t *gw_ap;
     lv_obj_t *gw_pass;
@@ -526,12 +523,11 @@ static void refresh_net(void)
                      : (st == NET_CONNECTING || st == NET_STARTING) ? g_pal.warn : g_pal.dim;
     lv_label_set_text(s_ui.net_state, net_state_name(st));
     lv_obj_set_style_text_color(s_ui.net_state, c, 0);
-    lv_label_set_text(s_ui.net_ssid, net_ssid()[0] ? net_ssid() : "--");
-    lv_label_set_text(s_ui.net_ip, net_ip()[0] ? net_ip() : "--");
     if (st == NET_CONNECTED) {
-        lv_label_set_text_fmt(s_ui.net_signal, "%d dBm  %.*s", net_rssi(), net_bars(), "||||");
+        lv_label_set_text_fmt(s_ui.net_info, "%s   %s   %d dBm %.*s", net_ssid(), net_ip()[0] ? net_ip() : "--",
+                              net_rssi(), net_bars(), "||||");
     } else {
-        lv_label_set_text(s_ui.net_signal, "--");
+        lv_label_set_text(s_ui.net_info, net_ssid()[0] ? net_ssid() : "");
     }
     bool gw = net_gw_enabled();
     lv_label_set_text(s_ui.gw_status, !gw                    ? "OFF"
@@ -789,6 +785,16 @@ static void build_networks(lv_obj_t *page)
     lv_obj_set_style_pad_column(bar, 12, 0);
     s_ui.net_add = small_button(bar, "ADD", add_clicked, NULL);
     small_button(bar, "SCAN & JOIN", join_clicked, "SCAN & JOIN");
+    small_button(bar, "DISCONNECT", forget_clicked, NULL);
+
+    /* The live connection, moved here from the SETTINGS tab. */
+    lv_obj_t *now = deck_box(list);
+    lv_obj_set_size(now, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(now, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(now, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(now, 18, 0);
+    s_ui.net_state = deck_label(now, g_font.disp_m, g_pal.dim, "");
+    s_ui.net_info  = deck_label(now, g_font.mono_m, g_pal.text, "");
 
     s_ui.net_list = deck_box(list);
     lv_obj_set_width(s_ui.net_list, LV_PCT(100));
@@ -1181,24 +1187,10 @@ static bool start(deck_app_t *self, lv_obj_t *parent)
         lv_group_add_obj(deck_input_group(), b);
     }
 
-    /* ---- NETWORK + TIME ---- */
+    /* ---- GATEWAY + TIME (joining networks lives on the NETWORKS tab) ---- */
     lv_obj_t *mid = column_panel(root, 392);
     lv_obj_set_style_pad_row(mid, 10, 0);
-    deck_section(mid, "NETWORK");
-    s_ui.net_state  = deck_label(mid, g_font.disp_m, g_pal.dim, "");
-    s_ui.net_ssid   = kv_row(mid, "SSID");
-    s_ui.net_ip     = kv_row(mid, "IP");
-    s_ui.net_signal = kv_row(mid, "SIGNAL");
-    lv_obj_t *nb = deck_box(mid);
-    lv_obj_set_width(nb, LV_PCT(100));
-    lv_obj_set_flex_flow(nb, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(nb, 12, 0);
-    lv_obj_set_style_margin_top(nb, 4, 0);
-    s_ui.join_btn = small_button(nb, "JOIN", join_clicked, "JOIN");
-    small_button(nb, "DISCONNECT", forget_clicked, NULL);
-
-    lv_obj_t *gs = deck_section(mid, "GATEWAY");
-    lv_obj_set_style_margin_top(gs, 8, 0);
+    deck_section(mid, "GATEWAY");
     lv_obj_t *grow = deck_box(mid);
     lv_obj_set_width(grow, LV_PCT(100));
     s_ui.gw_status = deck_label(grow, g_font.mono_m, g_pal.dim, "");
