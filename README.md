@@ -35,6 +35,12 @@ from you). RADIO picks the source:
   node that never relays. Transmit is off until you switch it on. The module's
   DIP-switch pins are found by probing; see [Hardware](#hardware).
 
+**Saved Wi-Fi networks.** SETTINGS > NETWORKS keeps every network the deck
+has joined (up to 16, passwords in the encrypted settings) with CONNECT, EDIT
+and REMOVE, plus ADD, SCAN & JOIN, DISCONNECT and the live connection (state,
+SSID, IP, signal). Contributed by tracer99. The SETTINGS tab itself keeps the
+Wi-Fi GATEWAY switch.
+
 **Also in v1.6:** AUTO-ROTATE (tilt the deck and every screen follows,
 portrait or landscape; attaching the keyboard snaps back to landscape), NET
 TOOLS as an app of its own, and a USB serial console (`wifi <ssid>
