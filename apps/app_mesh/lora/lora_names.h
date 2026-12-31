@@ -1,7 +1,8 @@
 /*
  * lora_names: how the built-in LoRa node gets, and keeps, other nodes' names.
  *
- * A Meshtastic node broadcasts its name (NodeInfo) only every few hours, so a
+ * A Meshtastic node broadcasts its name (NodeInfo) every 3 hours by default, and
+ * large meshes ask for far less (nyme.sh: every 19 to 47 hours), so a
  * deck that just started hears many nodes it cannot name. Two remedies:
  *   - a table of names heard before, saved to a file across restarts;
  *   - a schedule for asking unnamed nodes, slow on purpose: the channel is
@@ -48,7 +49,7 @@ bool lora_names_save(const lora_names_t *t, const char *path);
 /* ---- asking ---- */
 
 #define LORA_ASK_MAX      256
-#define LORA_ASK_GAP_US   (120LL * 1000000)         /* between any two asks                */
+#define LORA_ASK_GAP_US   (10LL * 60 * 1000000)     /* between any two asks                */
 #define LORA_ASK_RETRY_US (3LL * 3600 * 1000000)    /* before asking the same node again   */
 #define LORA_ASK_FRESH_US (15LL * 60 * 1000000)     /* only nodes heard this recently      */
 #define LORA_ASK_TRIES    3                         /* then wait for it to announce itself */
@@ -72,7 +73,7 @@ typedef struct {
 void lora_ask_heard(lora_ask_t *a, uint32_t num, int hops, int64_t now_us);
 /* Its name arrived: stop asking. */
 void lora_ask_named(lora_ask_t *a, uint32_t num);
-/* The node to ask now (nearest first, then most recently heard), 0 = nobody. */
+/* The node to ask now (least asked first, then nearest, then latest heard), 0 = nobody. */
 uint32_t lora_ask_next(const lora_ask_t *a, int64_t now_us, int *hops);
 /* It was asked. */
 void lora_ask_sent(lora_ask_t *a, uint32_t num, int64_t now_us);

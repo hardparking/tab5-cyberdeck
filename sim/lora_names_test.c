@@ -81,13 +81,13 @@ static void test_ask(void)
     CHECK(lora_ask_next(&a, now + LORA_ASK_FRESH_US, &hops) == 0); /* gone quiet */
 }
 
-/* A busy day: 40 nodes that never answer, heard all the time. */
+/* Two busy days: 40 nodes that never answer, heard all the time. */
 static void test_ask_budget(void)
 {
     memset(&a, 0, sizeof(a));
     int     hops, asks = 0, one = 0;
     int64_t last = -1;
-    for (int64_t s = 0; s < 24 * 3600; s++) {
+    for (int64_t s = 0; s < 48 * 3600; s++) {
         int64_t now = s * SEC;
         if (s % 60 == 0)
             for (uint32_t i = 1; i <= 40; i++) lora_ask_heard(&a, i, (int)(i % 4), now);
@@ -97,6 +97,7 @@ static void test_ask_budget(void)
         last = now;
         asks++;
         if (num == 5) one++;
+        if (asks <= 40) CHECK(a.e[num - 1].tries == 0); /* everyone once before anyone twice */
         lora_ask_sent(&a, num, now);
     }
     CHECK(one == LORA_ASK_TRIES);

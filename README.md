@@ -33,7 +33,7 @@ from you). RADIO picks the source:
   needed. It speaks the Meshtastic over-the-air format directly (US presets,
   default MediumSlow slot 48, channel name and key editable) as a CLIENT_MUTE
   node that never relays. Transmit is off until you switch it on; with it on,
-  the deck also asks nodes it cannot name for their name, at most one every two
+  the deck also asks nodes it cannot name for their name, at most one every ten
   minutes. Names are remembered across restarts. The module's
   DIP-switch pins are found by probing; see [Hardware](#hardware).
 

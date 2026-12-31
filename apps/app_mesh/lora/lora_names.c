@@ -125,7 +125,11 @@ uint32_t lora_ask_next(const lora_ask_t *a, int64_t now_us, int *hops)
         const lora_ask_node_t *e = &a->e[i];
         if (e->tries >= LORA_ASK_TRIES || now_us - e->heard_us > LORA_ASK_FRESH_US) continue;
         if (e->tries && now_us - e->asked_us < LORA_ASK_RETRY_US) continue;
-        if (!best || e->hops < best->hops || (e->hops == best->hops && e->heard_us > best->heard_us)) best = e;
+        bool better = !best                     ? true
+                      : e->tries != best->tries ? e->tries < best->tries
+                      : e->hops != best->hops   ? e->hops < best->hops
+                                                : e->heard_us > best->heard_us;
+        if (better) best = e;
     }
     if (!best) return 0;
     *hops = best->hops;
