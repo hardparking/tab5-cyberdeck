@@ -5,7 +5,7 @@
 #   sim/build/deck_sim                      # window: mouse = touch, keyboard = Tab5 keyboard
 #   sim/build/deck_sim --headless --shot 2500:shots/home.ppm
 cmake_minimum_required(VERSION 3.16)
-project(deck_sim C)
+project(deck_sim C CXX)
 set(CMAKE_C_STANDARD 11)
 
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
@@ -158,6 +158,13 @@ target_include_directories(mesh_ota_test PRIVATE ${ROOT}/apps/app_mesh/lora)
 target_compile_options(mesh_ota_test PRIVATE -Wall -Wextra)
 target_link_libraries(mesh_ota_test PRIVATE mbedcrypto m)
 add_test(NAME mesh_ota COMMAND mesh_ota_test)
+
+# MESH's protobuf layer: what the app makes of packets from a radio or off the air.
+set(MESH_PB ${ROOT}/components/meshtastic_protos)
+file(GLOB MESH_PB_SRCS ${MESH_PB}/nanopb/*.c ${MESH_PB}/proto/meshtastic/*.pb.c)
+add_executable(mesh_proto_test mesh_proto_test.cpp ${ROOT}/apps/app_mesh/mesh/mesh_proto.cpp ${MESH_PB_SRCS})
+target_include_directories(mesh_proto_test PRIVATE ${ROOT}/apps/app_mesh/mesh ${MESH_PB}/nanopb ${MESH_PB}/proto)
+add_test(NAME mesh_proto COMMAND mesh_proto_test)
 
 add_executable(apps_test apps_test.c ${ROOT}/components/deck_core/deck_app.c ${ROOT}/components/deck_core/deck_hint.c ${ROOT}/components/deck_core/deck_home.c)
 target_include_directories(apps_test PRIVATE ${ROOT}/components/deck_core/include ${ROOT}/components/deck_hal/include)

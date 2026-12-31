@@ -249,11 +249,16 @@ void add_node_row(lv_obj_t *parent, const node_rec_t *n, int64_t now_us)
     lv_obj_set_style_pad_hor(row, 10, 0);
     lv_obj_set_style_pad_column(row, 10, 0);
 
-    const char *sn = (n->has_user && n->short_name[0]) ? n->short_name : "?";
-    lv_obj_t   *badge = deck_label(row, g_font.mono_m, n->has_user ? g_pal.text : g_pal.dim, sn);
+    /* Heard, but its name has not arrived yet (nodes send it only every few
+     * hours): show Meshtastic's default name for it, dimmed. */
+    char def_long[24], def_short[8];
+    mesh_default_names(n->num, def_long, sizeof(def_long), def_short, sizeof(def_short));
+    lv_color_t  name_c = n->has_user ? g_pal.text : g_pal.dim;
+    const char *sn     = (n->has_user && n->short_name[0]) ? n->short_name : def_short;
+    lv_obj_t   *badge  = deck_label(row, g_font.mono_m, name_c, sn);
     lv_obj_set_width(badge, 56);
 
-    lv_obj_t *name = deck_label(row, g_font.mono_m, g_pal.text, n->has_user ? n->long_name : "(unknown node)");
+    lv_obj_t *name = deck_label(row, g_font.mono_m, name_c, (n->has_user && n->long_name[0]) ? n->long_name : def_long);
     lv_obj_set_flex_grow(name, 1);
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
 
@@ -1314,7 +1319,9 @@ void gps_draw_event(lv_event_t *e)
 
         draw_dot(layer, a.x1 + sx, a.y1 + sy);
 
-        const char *name = (n->has_user && n->short_name[0]) ? n->short_name : "?";
+        char def_long[24], def_short[8];
+        mesh_default_names(n->num, def_long, sizeof(def_long), def_short, sizeof(def_short));
+        const char *name = (n->has_user && n->short_name[0]) ? n->short_name : def_short;
         char label[48];
         if (has_self)
             /* A ~ prefix when "me" is itself an estimate: the distance is

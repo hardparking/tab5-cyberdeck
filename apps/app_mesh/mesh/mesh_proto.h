@@ -98,6 +98,10 @@ size_t mesh_encode_text(const char* text, uint8_t* buf, size_t cap);
  * on failure). Returns true if decoding succeeded. */
 bool mesh_decode_fromradio(const uint8_t* data, uint16_t len, mesh_event_t* ev);
 
+/* What Meshtastic calls a node that has not sent its name: "Meshtastic f8e1" and
+ * "f8e1", from the last four hex digits of its number. */
+void mesh_default_names(uint32_t num, char* long_name, size_t long_cap, char* short_name, size_t short_cap);
+
 /* ---- over the air (the built-in LoRa radio speaks the mesh directly) ---- */
 
 /* Decode a decrypted meshtastic_Data payload that `from` sent. TEXT_MESSAGE_APP,
