@@ -5,7 +5,8 @@
  * and never touches LVGL.
  *
  * Scope: one primary channel (preset + slot + name + PSK from settings),
- * receive everything on it, send broadcast text, announce our NodeInfo. Role
+ * receive everything on it, send broadcast text, announce our NodeInfo, ask
+ * nodes that have not said their name for it (lora_names, sparingly). Role
  * CLIENT_MUTE: it never relays anyone else's packets. No PKI, so direct
  * messages from current firmware (encrypted to a public key) are not readable.
  * Transmit stays off until the user turns it on (antenna first).
@@ -35,6 +36,7 @@ typedef struct {
     uint32_t duplicates;       /* rebroadcasts of frames already seen      */
     uint32_t sent_text;
     uint32_t sent_nodeinfo;
+    uint32_t sent_asks;        /* NodeInfo sent to one node to get its name */
 } lora_transport_info_t;
 
 /* Load settings, power the module and start listening. Idempotent. */

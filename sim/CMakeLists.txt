@@ -159,6 +159,12 @@ target_compile_options(mesh_ota_test PRIVATE -Wall -Wextra)
 target_link_libraries(mesh_ota_test PRIVATE mbedcrypto m)
 add_test(NAME mesh_ota COMMAND mesh_ota_test)
 
+# Names for the nodes the built-in radio hears: the saved table and the asking schedule.
+add_executable(lora_names_test lora_names_test.c ${ROOT}/apps/app_mesh/lora/lora_names.c)
+target_include_directories(lora_names_test PRIVATE ${ROOT}/apps/app_mesh/lora)
+target_compile_options(lora_names_test PRIVATE -Wall -Wextra)
+add_test(NAME lora_names COMMAND lora_names_test)
+
 # MESH's protobuf layer: what the app makes of packets from a radio or off the air.
 set(MESH_PB ${ROOT}/components/meshtastic_protos)
 file(GLOB MESH_PB_SRCS ${MESH_PB}/nanopb/*.c ${MESH_PB}/proto/meshtastic/*.pb.c)

@@ -581,8 +581,9 @@ void lora_refresh(void)
              (unsigned long)(r.rx_errors + in.undecodable), (unsigned long)in.duplicates, r.noise_dbm, last);
     lv_label_set_text(s_ui.lora_rx_lbl, line);
 
-    snprintf(line, sizeof(line), "TX %s  text %lu  nodeinfo %lu  failed %lu", in.tx_enabled ? "on" : "off",
-             (unsigned long)in.sent_text, (unsigned long)in.sent_nodeinfo, (unsigned long)r.tx_errors);
+    snprintf(line, sizeof(line), "TX %s  text %lu  nodeinfo %lu  name asks %lu  failed %lu", in.tx_enabled ? "on" : "off",
+             (unsigned long)in.sent_text, (unsigned long)in.sent_nodeinfo, (unsigned long)in.sent_asks,
+             (unsigned long)r.tx_errors);
     lv_label_set_text(s_ui.lora_tx_lbl, line);
 }
 

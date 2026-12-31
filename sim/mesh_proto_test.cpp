@@ -90,6 +90,21 @@ static void test_ota_node_info(void)
     check_named(ev);
 }
 
+/* Firmware 2.8 signs its broadcasts: a 64-byte field our Data does not know. */
+static void test_ota_signed_node_info(void)
+{
+    uint8_t      data[256];
+    size_t       n = mesh_encode_data_user(NODE, "Rooftop Relay", "ROOF", false, data, sizeof(data));
+    mesh_event_t ev;
+    CHECK(n && n + 66 <= sizeof(data));
+    data[n++] = (10 << 3) | 2; /* field 10, length-delimited */
+    data[n++] = 64;
+    memset(data + n, 0xA5, 64);
+    n += 64;
+    CHECK(mesh_decode_data(data, n, NODE, &ev, NULL));
+    check_named(ev);
+}
+
 static void test_default_names(void)
 {
     char l[40], s[8];
@@ -106,6 +121,7 @@ int main(void)
     test_live_node_info(3, 3, true, 0);
     test_live_node_info(0, 3, false, 0);
     test_ota_node_info();
+    test_ota_signed_node_info();
     test_default_names();
     if (fails) {
         fprintf(stderr, "%d check(s) failed\n", fails);
