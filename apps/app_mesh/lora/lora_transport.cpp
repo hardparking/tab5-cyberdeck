@@ -35,7 +35,7 @@ namespace {
 const char *TAG = "lora_node";
 
 constexpr int64_t NODEINFO_FIRST_US = 15LL * 1000000;        /* after the radio is up      */
-constexpr int64_t NODEINFO_EVERY_US = 3LL * 3600 * 1000000;  /* Meshtastic's default 3 h   */
+constexpr int64_t NODEINFO_EVERY_US = 19LL * 3600 * 1000000; /* what nyme.sh asks for (stock: 3 h) */
 constexpr int64_t NAMES_SAVE_US     = 5LL * 60 * 1000000;    /* batch new names, spare flash */
 constexpr int     SEEN_N            = 128;
 
