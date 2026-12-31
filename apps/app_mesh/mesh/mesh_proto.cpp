@@ -46,6 +46,20 @@ void map_metrics(const meshtastic_DeviceMetrics* m, mesh_metrics_t* out)
     out->has_uptime   = m->has_uptime_seconds;       out->uptime    = m->uptime_seconds;
 }
 
+/* A NODEINFO_APP payload is an inner User protobuf. Leaves ev alone on failure. */
+bool map_user_payload(const meshtastic_Data* d, uint32_t from, mesh_event_t* ev)
+{
+    meshtastic_User u = meshtastic_User_init_zero;
+    pb_istream_t us = pb_istream_from_buffer(d->payload.bytes, d->payload.size);
+    if (!pb_decode(&us, meshtastic_User_fields, &u)) return false;
+    ev->kind            = MESH_EV_NODE_INFO;
+    ev->u.node.num      = from;
+    ev->u.node.has_user = true;
+    copy_str(ev->u.node.long_name, sizeof(ev->u.node.long_name), u.long_name);
+    copy_str(ev->u.node.short_name, sizeof(ev->u.node.short_name), u.short_name);
+    return true;
+}
+
 }  // namespace
 
 size_t mesh_encode_want_config(uint32_t id, uint8_t* buf, size_t cap)
@@ -160,6 +174,15 @@ bool mesh_decode_fromradio(const uint8_t* data, uint16_t len, mesh_event_t* ev)
             } else {
                 ev->kind = MESH_EV_OTHER;
             }
+        } else if (d->portnum == meshtastic_PortNum_NODEINFO_APP) {
+            /* a node announcing its name after the initial sync */
+            if (map_user_payload(d, mp->from, ev)) {
+                ev->u.node.snr        = mp->rx_snr;
+                ev->u.node.hops_valid = mp->hop_start != 0 && mp->hop_start >= mp->hop_limit;
+                ev->u.node.hops       = ev->u.node.hops_valid ? mp->hop_start - mp->hop_limit : 0;
+            } else {
+                ev->kind = MESH_EV_OTHER;
+            }
         } else {
             ev->kind      = MESH_EV_OTHER;
             ev->u.variant = (int)d->portnum;
@@ -173,6 +196,13 @@ bool mesh_decode_fromradio(const uint8_t* data, uint16_t len, mesh_event_t* ev)
         break;
     }
     return true;
+}
+
+void mesh_default_names(uint32_t num, char* long_name, size_t long_cap, char* short_name, size_t short_cap)
+{
+    unsigned tail = (unsigned)(num & 0xffff);
+    snprintf(long_name, long_cap, "Meshtastic %04x", tail);
+    snprintf(short_name, short_cap, "%04x", tail);
 }
 
 /* ---- over the air ---- */
@@ -225,17 +255,7 @@ bool mesh_decode_data(const uint8_t* data, size_t len, uint32_t from, mesh_event
         break;
     }
     case meshtastic_PortNum_NODEINFO_APP: {
-        meshtastic_User u = meshtastic_User_init_zero;
-        pb_istream_t us = pb_istream_from_buffer(d.payload.bytes, d.payload.size);
-        if (pb_decode(&us, meshtastic_User_fields, &u)) {
-            ev->kind              = MESH_EV_NODE_INFO;
-            ev->u.node.num        = from;
-            ev->u.node.has_user   = true;
-            copy_str(ev->u.node.long_name, sizeof(ev->u.node.long_name), u.long_name);
-            copy_str(ev->u.node.short_name, sizeof(ev->u.node.short_name), u.short_name);
-        } else {
-            ev->kind = MESH_EV_OTHER;
-        }
+        if (!map_user_payload(&d, from, ev)) ev->kind = MESH_EV_OTHER;
         break;
     }
     default:

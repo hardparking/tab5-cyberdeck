@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "app_mesh.cpp" "mesh_backend.cpp" "mesh_ui.cpp"
          "mesh/mesh_proto.cpp" "state/app_state.cpp" "state/settings.cpp" "ble/ble_transport.cpp"
-         "lora/lora_ota.c" "lora/lora_power.cpp" "lora/lora_radio.cpp" "lora/lora_transport.cpp"
+         "lora/lora_ota.c" "lora/lora_names.c" "lora/lora_power.cpp" "lora/lora_radio.cpp" "lora/lora_transport.cpp"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "." "mesh" "state" "ble" "lora"
     REQUIRES deck_core

@@ -2,8 +2,8 @@
  * lora_transport — see lora_transport.h.
  *
  * Threads: a long-lived "lora_node" task owns start/stop/retune and a 1 s
- * housekeeping tick (connection chip, NodeInfo beacons, remembering the
- * probed pins). Frames arrive on the radio's own task through on_rx(). Text
+ * housekeeping tick (connection chip, NodeInfo beacons, asking for and saving
+ * names, remembering the probed pins). Frames arrive on the radio's own task through on_rx(). Text
  * is sent from the LVGL task. One mutex guards the channel/identity state and
  * the counters; nothing slow happens under it.
  */
@@ -21,7 +21,11 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 
+#include "deck_attr.h"
+#include "deck_hal.h"
+
 #include "app_state.h"
+#include "lora_names.h"
 #include "lora_ota.h"
 #include "mesh_proto.h"
 #include "settings.h"
@@ -31,7 +35,8 @@ namespace {
 const char *TAG = "lora_node";
 
 constexpr int64_t NODEINFO_FIRST_US = 15LL * 1000000;        /* after the radio is up      */
-constexpr int64_t NODEINFO_EVERY_US = 3LL * 3600 * 1000000;  /* Meshtastic's default 3 h   */
+constexpr int64_t NODEINFO_EVERY_US = 19LL * 3600 * 1000000; /* what nyme.sh asks for (stock: 3 h) */
+constexpr int64_t NAMES_SAVE_US     = 5LL * 60 * 1000000;    /* batch new names, spare flash */
 constexpr int     SEEN_N            = 128;
 
 struct Seen {
@@ -62,6 +67,12 @@ int64_t              s_next_nodeinfo = 0;
 
 Seen     s_seen[SEEN_N];
 uint32_t s_seen_pos = 0;
+
+/* names (under s_mtx; s_names_copy belongs to the node task) */
+DECK_PSRAM_BSS lora_names_t s_names;
+DECK_PSRAM_BSS lora_names_t s_names_copy;
+DECK_PSRAM_BSS lora_ask_t   s_ask;
+int64_t                     s_names_save_at = 0; /* 0 = nothing to save */
 
 lora_transport_info_t s_info; /* counters only; the rest is filled on read */
 
@@ -126,6 +137,40 @@ bool seen_before_locked(uint32_t from, uint32_t id)
     return false;
 }
 
+/* ---- names on storage (node task) ---- */
+
+bool names_path(char *out, size_t n)
+{
+    const char *root = hal_storage_root();
+    if (!root) return false;
+    snprintf(out, n, "%s/mesh_names.dat", root);
+    return true;
+}
+
+/* Before the radio starts, so on_rx() is not running yet. */
+void names_load(void)
+{
+    char path[96];
+    if (s_names.n || !names_path(path, sizeof(path))) return;
+    lora_names_load(&s_names_copy, path);
+    lock();
+    s_names = s_names_copy;
+    unlock();
+    ESP_LOGI(TAG, "%lu node names remembered", (unsigned long)s_names_copy.n);
+}
+
+void names_save(void)
+{
+    lock();
+    bool dirty      = s_names_save_at != 0;
+    s_names_save_at = 0;
+    if (dirty) s_names_copy = s_names;
+    unlock();
+    char path[96];
+    if (dirty && names_path(path, sizeof(path)) && !lora_names_save(&s_names_copy, path))
+        ESP_LOGW(TAG, "could not save node names to %s", path);
+}
+
 /* ---- receive (radio task) ---- */
 
 void on_rx(const uint8_t *frame, size_t len, float rssi, float snr)
@@ -155,7 +200,7 @@ void on_rx(const uint8_t *frame, size_t len, float rssi, float snr)
     int64_t now     = esp_timer_get_time();
     (void)rssi;
 
-    bool named = false;
+    bool named = false, readable = false;
     if (ours) {
         uint8_t payload[LORA_MAX_FRAME];
         size_t  n = len - LORA_HDR_LEN;
@@ -169,6 +214,7 @@ void on_rx(const uint8_t *frame, size_t len, float rssi, float snr)
         else s_info.undecodable++;
         unlock();
 
+        readable = decoded;
         if (decoded) {
             ESP_LOGI(TAG, "!%08lx -> %s port %d hops %d snr %.1f", (unsigned long)h.from,
                      h.to == LORA_BROADCAST ? "all" : "one", port, hops_valid ? hops : -1, snr);
@@ -177,6 +223,11 @@ void on_rx(const uint8_t *frame, size_t len, float rssi, float snr)
                 app_state_upsert_node(h.from, ev.u.node.long_name, ev.u.node.short_name, snr, hops, hops_valid, true,
                                       now);
                 named = true;
+                lock();
+                if (lora_names_put(&s_names, h.from, ev.u.node.long_name, ev.u.node.short_name) && !s_names_save_at)
+                    s_names_save_at = now + NAMES_SAVE_US;
+                lora_ask_named(&s_ask, h.from);
+                unlock();
                 break;
             case MESH_EV_TEXT:
                 if (h.to == LORA_BROADCAST) {
@@ -199,12 +250,20 @@ void on_rx(const uint8_t *frame, size_t len, float rssi, float snr)
         }
     }
     /* Every sender we hear is a node in range of the mesh, whatever channel. */
-    if (!named) app_state_upsert_node(h.from, nullptr, nullptr, snr, hops, hops_valid, false, now);
+    if (named) return;
+    lora_name_t known = {};
+    lock();
+    if (const lora_name_t *e = lora_names_get(&s_names, h.from)) known = *e;
+    /* Only ask nodes that can read us, and not ones bridged in over MQTT. */
+    else if (readable && !(h.flags & LORA_FLAG_VIA_MQTT))
+        lora_ask_heard(&s_ask, h.from, hops_valid ? hops : 7, now);
+    unlock();
+    app_state_upsert_node(h.from, known.long_name, known.short_name, snr, hops, hops_valid, known.num != 0, now);
 }
 
 /* ---- transmit ---- */
 
-bool send_data_locked(const uint8_t *data, size_t n)
+bool send_data_locked(const uint8_t *data, size_t n, uint32_t to = LORA_BROADCAST, uint8_t max_hops = 7)
 {
     uint8_t frame[LORA_MAX_FRAME];
     if (n == 0 || n > sizeof(frame) - LORA_HDR_LEN) return false;
@@ -213,7 +272,8 @@ bool send_data_locked(const uint8_t *data, size_t n)
 
     uint8_t    hop = s_cfg.hop_limit >= 1 && s_cfg.hop_limit <= 7 ? s_cfg.hop_limit : 3;
     lora_hdr_t h   = {};
-    h.to           = LORA_BROADCAST;
+    if (hop > max_hops) hop = max_hops;
+    h.to           = to;
     h.from         = s_my;
     h.id           = id;
     h.flags        = (uint8_t)(hop | (hop << LORA_HOP_START_SHIFT));
@@ -243,6 +303,23 @@ void send_nodeinfo_locked(void)
         s_info.sent_nodeinfo++;
         ESP_LOGI(TAG, "NodeInfo sent: %s (%s)", s_long, s_short);
     }
+}
+
+/* Ask one unnamed node for its name, as stock firmware does: send it our
+ * NodeInfo with want_response. lora_names decides who and how rarely. */
+void ask_name_locked(int64_t now)
+{
+    int      hops = 0;
+    uint32_t to   = lora_ask_next(&s_ask, now, &hops);
+    if (!to) return;
+    uint8_t data[LORA_MAX_FRAME];
+    size_t  n = mesh_encode_data_user(s_my, s_long, s_short, true, data, sizeof(data) - LORA_HDR_LEN);
+    /* one hop to spare, no more: relays repeat every hop we allow */
+    if (n && send_data_locked(data, n, to, (uint8_t)(hops + 1))) {
+        s_info.sent_asks++;
+        ESP_LOGI(TAG, "asked !%08lx for its name (%d hops)", (unsigned long)to, hops);
+    }
+    lora_ask_sent(&s_ask, to, now);
 }
 
 /* ---- the node task ---- */
@@ -287,8 +364,12 @@ void tick(void)
     if (st.state == LORA_ST_READY && s_cfg.tx_enabled && s_next_nodeinfo && now >= s_next_nodeinfo) {
         send_nodeinfo_locked();
         s_next_nodeinfo = now + NODEINFO_EVERY_US;
+    } else if (st.state == LORA_ST_READY && s_cfg.tx_enabled) {
+        ask_name_locked(now);
     }
+    bool save = s_names_save_at && now >= s_names_save_at;
     unlock();
+    if (save) names_save();
 }
 
 void node_task(void *)
@@ -322,9 +403,11 @@ void node_task(void *)
             app_state_set_myinfo(s_my, s_long, s_short);
             ESP_LOGI(TAG, "node !%08lx \"%s\": %s slot %lu (%.3f MHz), channel \"%s\" hash 0x%02x", (unsigned long)s_my,
                      s_long, s_preset->name, (unsigned long)s_slot, s_freq, s_chan, s_hash);
+            names_load();
             lora_radio_start(&rc, on_rx);
         } else if (!s_want && s_running) {
             lora_radio_stop();
+            names_save();
             lock();
             s_running = false;
             unlock();
@@ -346,7 +429,7 @@ void ensure_task(void)
     memset(&s_info, 0, sizeof(s_info));
     settings_get_lora(&s_cfg);
     derive_locked();
-    xTaskCreate(node_task, "lora_node", 4096, nullptr, 4, &s_task);
+    xTaskCreate(node_task, "lora_node", 6144, nullptr, 4, &s_task);
 }
 
 }  // namespace
